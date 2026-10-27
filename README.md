@@ -60,7 +60,7 @@ pnpm typecheck     # TypeScript 类型检查
 pnpm test          # 全部测试
 ```
 
-本地调试：在 `chrome://extensions` 加载 `extension/`。手动验证页面见 [mock-form/](mock-form/)，包含原生、Element UI 和 Element Plus 示例。
+本地调试：在 `chrome://extensions` 加载 `extension/`。手动验证页面见 [mock-form/](mock-form/)，包含原生控件（`index.html`，animal-island-ui 动森风格，需联网加载 CDN）、Element UI 和 Element Plus 示例。
 
 主要目录：`extension/src/` 为 JavaScript 模块，`extension/src-ts/` 为 TypeScript 源码（数据管理页位于 `extension/src-ts/pages/data-manager/`，使用 Preact + TSX），`extension/generated/` 为构建产物，`tests/` 为自动化测试。修改 TypeScript 后需重新构建，不要手动编辑构建产物。
 

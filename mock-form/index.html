@@ -4,14 +4,14 @@
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>测试表单页</title>
+        <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/animal-island-ui@2.2.1/dist/index.css" />
         <style>
             :root {
-                /*--bg: #f6f2ea;*/
-                /*--panel: rgba(255, 250, 240, 0.92);*/
-                --ink: #171412;
-                --muted: #655a52;
-                --line: rgba(23, 20, 18, 0.14);
-                --accent: #cf5f31;
+                --page-ink: var(--animal-text-color, #794f27);
+                --page-muted: var(--animal-text-color-secondary, #9f927d);
+                --page-line: var(--animal-border-color-light, #e8e2d6);
+                --page-primary: var(--animal-primary-color, #19c8b9);
+                --page-paper: rgba(255, 255, 255, 0.35);
             }
 
             * {
@@ -20,284 +20,418 @@
 
             body {
                 margin: 0;
-                padding: 0;
-                color: var(--ink);
-                background:
-                    linear-gradient(
-                        135deg,
-                        rgba(207, 95, 49, 0.14),
-                        transparent 35%
-                    ),
-                    var(--bg);
-                font-family:
-                    "Avenir Next Condensed", "PingFang SC", "Hiragino Sans GB",
-                    "Microsoft YaHei", sans-serif;
+                color: var(--page-ink);
+                background: #f8f8f0;
+                font-family: var(--animal-font-family);
+            }
+
+            .page-bg {
+                min-height: 100vh;
+                padding: 32px 16px 48px;
+            }
+
+            .page-loading {
+                padding: 48px 16px;
+                text-align: center;
+                color: var(--page-muted);
             }
 
             .shell {
-                width: min(920px, calc(100% - 32px));
-                margin: 10px auto;
-                padding: 26px;
-                border: 1px solid var(--line);
-                border-radius: 28px;
-                background: var(--panel);
-                box-shadow: 0 22px 48px rgba(53, 36, 20, 0.12);
+                width: min(980px, 100%);
+                margin: 0 auto;
+                display: grid;
+                gap: 22px;
             }
 
-            .shell h1 {
+            .hero {
+                display: grid;
+                justify-items: center;
+                gap: 14px;
+                padding: 8px 0 4px;
+                text-align: center;
+            }
+
+            .hero p {
+                max-width: 640px;
                 margin: 0;
-                font-family:
-                    "Baskerville", "Palatino Linotype", "Noto Serif SC",
-                    serif;
-                font-size: 36px;
+                line-height: 1.7;
+                font-weight: 600;
             }
 
-            .shell p {
-                color: var(--muted);
-                line-height: 1.6;
+            .section {
+                display: grid;
+                gap: 16px;
+            }
+
+            .section-head {
+                display: flex;
+                align-items: center;
+                gap: 10px;
+            }
+
+            .section-head small {
+                color: var(--page-muted);
+                font-size: 13px;
+                font-weight: 600;
             }
 
             .grid {
                 display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-                gap: 16px;
-                margin-top: 24px;
+                grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+                gap: 14px;
             }
 
             .field {
                 display: grid;
+                align-content: start;
                 gap: 8px;
-                padding: 16px;
-                border: 1px solid var(--line);
-                border-radius: 18px;
-                background: #fffdfa;
                 min-width: 0;
+                margin: 0;
+                padding: 14px 14px 16px;
+                border: 2px dashed var(--animal-border-color-light, #e8e2d6);
+                border-radius: var(--animal-border-radius-base, 18px);
+                background: var(--page-paper);
+            }
+
+            .field-wide {
+                grid-column: 1 / -1;
             }
 
             .field > label,
-            .field legend {
-                font-size: 12px;
-                letter-spacing: 0.08em;
-                color: var(--muted);
+            .field > legend,
+            .field-label {
+                padding: 0;
+                color: var(--page-ink);
+                font-size: 13px;
+                font-weight: 800;
+                letter-spacing: 0.04em;
             }
 
-            .field input,
-            .field textarea,
-            .field select {
+            .field > legend {
+                float: left;
                 width: 100%;
-                padding: 12px 14px;
-                border: 1px solid rgba(23, 20, 18, 0.12);
-                border-radius: 14px;
-                background: #fff;
-                color: var(--ink);
-                font: inherit;
+                margin-bottom: 8px;
             }
 
-            .field textarea {
+            .field-note {
+                color: var(--page-muted);
+                font-size: 12px;
+                font-weight: 600;
+            }
+
+            /* 原生控件沿用 animal-island-ui 的输入框令牌，保留原生行为供扩展验证 */
+            .native-control {
+                width: 100%;
+                min-height: var(--animal-height-base, 40px);
+                padding: 8px 14px;
+                border: var(--animal-border-width, 2px) solid var(--page-line);
+                border-radius: var(--animal-border-radius-base, 18px);
+                background: #fff;
+                color: var(--page-ink);
+                font: inherit;
+                font-weight: 600;
+                outline: none;
+                transition:
+                    border-color var(--animal-motion-duration-base, 0.25s),
+                    box-shadow var(--animal-motion-duration-base, 0.25s);
+            }
+
+            .native-control:hover {
+                border-color: var(--animal-border-color-hover, #827157);
+            }
+
+            .native-control:focus {
+                border-color: var(--page-primary);
+                box-shadow: 0 0 0 3px var(--animal-primary-color-bg, #e6f9f6);
+            }
+
+            select.native-control {
+                appearance: none;
+                padding-right: 38px;
+                background-image:
+                    linear-gradient(45deg, transparent 50%, var(--page-ink) 50%),
+                    linear-gradient(135deg, var(--page-ink) 50%, transparent 50%);
+                background-position:
+                    calc(100% - 20px) 50%,
+                    calc(100% - 14px) 50%;
+                background-size: 6px 6px;
+                background-repeat: no-repeat;
+            }
+
+            select.native-control[multiple] {
+                min-height: 118px;
+                padding: 8px;
+                background-image: none;
+            }
+
+            select.native-control[multiple] option {
+                padding: 6px 10px;
+                border-radius: 10px;
+            }
+
+            textarea.native-control {
                 min-height: 150px;
                 resize: vertical;
+                line-height: 1.6;
             }
 
-            .field select[multiple] {
-                min-height: 118px;
-            }
-
-            .choice-options {
-                display: grid;
-                gap: 10px;
-            }
-
-            .choice-option {
+            .native-check {
                 display: flex;
                 align-items: center;
-                gap: 8px;
-                color: var(--ink);
+                gap: 10px;
+                color: var(--page-ink);
                 font-size: 14px;
+                font-weight: 700;
+                cursor: pointer;
             }
 
-            .choice-option input {
-                width: auto;
+            .native-check input {
+                width: 20px;
+                height: 20px;
                 margin: 0;
-                padding: 0;
+                accent-color: var(--page-primary);
             }
 
             .hint {
-                margin-top: 20px;
-                padding: 16px 18px;
-                border-left: 4px solid var(--accent);
-                border-radius: 14px;
-                background: rgba(207, 95, 49, 0.08);
+                display: grid;
+                gap: 10px;
+                line-height: 1.75;
+                font-weight: 600;
             }
         </style>
     </head>
     <body>
-        <main class="shell">
-            <h1>测试表单页</h1>
-            <p>
-                打开扩展侧边栏后点击“一键填充”，可验证文本、下拉框、单选、多选和日期时间等原生 HTML 控件。
-            </p>
+        <div id="app">
+            <p class="page-loading">正在加载 animal-island-ui…（需要联网访问 esm.sh 与 jsDelivr）</p>
+        </div>
 
-            <form class="grid" id="nativeForm">
-                <div class="field">
-                    <label for="creditCode">统一社会信用代码</label>
-                    <input id="creditCode" placeholder="粘贴这里" />
-                </div>
-                <div class="field">
-                    <label for="fullName">姓名</label>
-                    <input id="fullName" placeholder="粘贴这里" />
-                </div>
-                <div class="field">
-                    <label for="idNumber">身份证号</label>
-                    <input id="idNumber" placeholder="粘贴这里" />
-                </div>
-                <div class="field">
-                    <label for="bankCard">银行卡号</label>
-                    <input id="bankCard" placeholder="粘贴这里" />
-                </div>
-                <div class="field">
-                    <label for="account">账号</label>
-                    <input id="account" placeholder="粘贴这里" />
-                </div>
-                <div class="field">
-                    <label for="mobile">手机号</label>
-                    <input id="mobile" placeholder="粘贴这里" />
-                </div>
-                <div class="field">
-                    <label for="email">邮箱</label>
-                    <input id="email" placeholder="粘贴这里" />
-                </div>
-                <div class="field">
-                    <label for="landline">固定电话</label>
-                    <input id="landline" placeholder="粘贴这里" />
-                </div>
-                <div class="field">
-                    <label for="address">地址</label>
-                    <input id="address" placeholder="粘贴这里" />
-                </div>
-                <div class="field">
-                    <label for="postalCode">邮政编码</label>
-                    <input id="postalCode" name="postalCode" autocomplete="postal-code" placeholder="粘贴这里" />
-                </div>
-                <div class="field">
-                    <label for="contactType">联系方式类型</label>
-                    <select id="contactType" name="contactType">
-                        <option value="">请选择</option>
-                        <option value="mobile">手机号</option>
-                        <option value="landline">固定电话</option>
-                        <option value="email">邮箱</option>
-                        <option value="disabled" disabled>不可用选项</option>
-                    </select>
-                </div>
-                <div class="field">
-                    <label for="businessScopes">经营范围（可多选）</label>
-                    <select id="businessScopes" name="businessScopes" multiple>
-                        <option value="software">软件开发</option>
-                        <option value="consulting">企业咨询</option>
-                        <option value="retail">商品零售</option>
-                        <option value="disabled" disabled>不可用选项</option>
-                    </select>
-                </div>
-                <fieldset class="field">
-                    <legend>联系人类型（单选）</legend>
-                    <div class="choice-options">
-                        <label class="choice-option">
-                            <input type="radio" name="contactRole" value="legal" />
-                            法定代表人
-                        </label>
-                        <label class="choice-option">
-                            <input type="radio" name="contactRole" value="agent" />
-                            经办人
-                        </label>
-                        <label class="choice-option">
-                            <input type="radio" name="contactRole" value="other" />
-                            其他
-                        </label>
-                    </div>
-                </fieldset>
-                <fieldset class="field">
-                    <legend>业务标签（多选）</legend>
-                    <div class="choice-options">
-                        <label class="choice-option">
-                            <input type="checkbox" name="businessTags" value="new" />
-                            新设企业
-                        </label>
-                        <label class="choice-option">
-                            <input type="checkbox" name="businessTags" value="small" />
-                            小微企业
-                        </label>
-                        <label class="choice-option">
-                            <input type="checkbox" name="businessTags" value="tech" />
-                            科技企业
-                        </label>
-                    </div>
-                </fieldset>
-                <div class="field">
-                    <label for="accepted">独立复选框</label>
-                    <label class="choice-option">
-                        <input id="accepted" type="checkbox" />
-                        已确认测试数据仅用于联调
-                    </label>
-                </div>
-                <div class="field">
-                    <label for="applyDate">申请日期</label>
-                    <input id="applyDate" type="date" min="2020-01-01" max="2030-12-31" step="3" />
-                </div>
-                <div class="field">
-                    <label for="applyMonth">申报月份</label>
-                    <input id="applyMonth" type="month" min="2020-01" max="2030-12" />
-                </div>
-                <div class="field">
-                    <label for="appointmentTime">预约时间</label>
-                    <input id="appointmentTime" type="time" min="08:00" max="18:00" />
-                </div>
-                <div class="field">
-                    <label for="meetingAt">会议时间</label>
-                    <input id="meetingAt" type="datetime-local" min="2020-01-01T08:00" max="2030-12-31T18:00" />
-                </div>
-                <div class="field">
-                    <label for="reportWeek">报告周</label>
-                    <input id="reportWeek" type="week" min="2020-W01" max="2030-W52" />
-                </div>
-                <div class="field">
-                    <label for="fallbackArea">面积</label>
-                    <input id="fallbackArea" placeholder="请输入" />
-                </div>
-                <div class="field">
-                    <label for="fallbackTotalPrice">总价</label>
-                    <input id="fallbackTotalPrice" placeholder="请输入" />
-                </div>
-                <div class="field">
-                    <label for="fallbackRatio">比例</label>
-                    <input id="fallbackRatio" maxlength="3" placeholder="请输入" />
-                </div>
-                <div class="field">
-                    <label for="fallbackDay">日</label>
-                    <input id="fallbackDay" placeholder="请输入" />
-                </div>
-                <div class="field">
-                    <label for="fallbackExtraNote">额外说明</label>
-                    <input id="fallbackExtraNote" placeholder="请输入" />
-                </div>
-                <div class="field">
-                    <label for="remark">整组复制粘贴区</label>
-                    <textarea
-                        id="remark"
-                        placeholder="把整组测试数据粘贴到这里"
-                    ></textarea>
-                </div>
-                <div class="field">
-                    <label for="readonlyField">只读控件（应跳过）</label>
-                    <input id="readonlyField" value="不会被覆盖" readonly />
-                </div>
-                <div class="field">
-                    <label for="disabledField">禁用控件（应跳过）</label>
-                    <input id="disabledField" value="不会被覆盖" disabled />
-                </div>
-            </form>
+        <script type="module">
+            import { createElement, useEffect, useRef, useState } from "https://esm.sh/react@18.3.1";
+            import { createRoot } from "https://esm.sh/react-dom@18.3.1/client?deps=react@18.3.1";
+            import htm from "https://esm.sh/htm@3.1.1";
+            import { Background, Card, Checkbox, DatePicker, Input, Radio, Select, TimePicker, Title } from "https://esm.sh/animal-island-ui@2.2.1?deps=react@18.3.1,react-dom@18.3.1";
 
-            <div class="hint">
-                预期结果：文本字段写入匹配数据；面积、总价和比例写入整数，“日”写入 1 至 31，“额外说明”写入测试文本；下拉框选择有效选项；每组单选选中一个；多选至少选中一个；日期时间随机生成并处于约束范围内（申请日期以 2020-01-01 为基准，每隔 3 天可选）；只读和禁用控件保持不变。
-            </div>
-        </main>
+            const html = htm.bind(createElement);
+
+            // 库组件内部的 input 没有 name / value，补齐后扩展才能按组识别并随机勾选。
+            function NativeAttrs({ name, values, children }) {
+                const ref = useRef(null);
+                useEffect(() => {
+                    ref.current.querySelectorAll("input").forEach((input, index) => {
+                        input.name = name;
+                        input.value = values[index];
+                    });
+                });
+                return html`<div ref=${ref}>${children}</div>`;
+            }
+
+            function TextField({ id, label, placeholder = "粘贴这里", ...rest }) {
+                return html`
+                    <div className="field">
+                        <label htmlFor=${id}>${label}</label>
+                        <${Input} id=${id} placeholder=${placeholder} ...${rest} />
+                    </div>
+                `;
+            }
+
+            function NativeField({ id, label, type, ...rest }) {
+                return html`
+                    <div className="field">
+                        <label htmlFor=${id}>${label}</label>
+                        <input id=${id} type=${type} className="native-control" ...${rest} />
+                    </div>
+                `;
+            }
+
+            // 库的日期 / 时间选择器是 div[role=combobox]，没有原生 input，这里显示当前值方便核对是否被填充。
+            function PickerField({ id, label, component, ...rest }) {
+                const [value, setValue] = useState(null);
+                const labelId = `${id}Label`;
+                const text = Array.isArray(value) ? value.join(" ~ ") : value;
+                return html`
+                    <div className="field" id=${id}>
+                        <span className="field-label" id=${labelId}>${label}</span>
+                        <${component} aria-labelledby=${labelId} allowClear onChange=${setValue} ...${rest} />
+                        <span className="field-note">当前值：${text || "（空）"}</span>
+                    </div>
+                `;
+            }
+
+            // 库的 Select 只有受控用法，选项为 { key, label }。
+            function SelectField({ id, label, options, ...rest }) {
+                const [value, setValue] = useState("");
+                const labelId = `${id}Label`;
+                return html`
+                    <div className="field" id=${id}>
+                        <span className="field-label" id=${labelId}>${label}</span>
+                        <${Select} aria-labelledby=${labelId} options=${options} value=${value} onChange=${setValue} onClear=${() => setValue("")} allowClear ...${rest} />
+                        <span className="field-note">当前值：${value || "（空）"}</span>
+                    </div>
+                `;
+            }
+
+            function Section({ title, color, note, cardColor, pattern, children }) {
+                return html`
+                    <${Card} color=${cardColor} pattern=${pattern} className="section">
+                        <div className="section-head">
+                            <${Title} variant="tab" color=${color}>${title}<//>
+                            ${note && html`<small>${note}</small>`}
+                        </div>
+                        <div className="grid">${children}</div>
+                    <//>
+                `;
+            }
+
+            const contactRoleOptions = [
+                { label: "法定代表人", value: "legal" },
+                { label: "经办人", value: "agent" },
+                { label: "其他", value: "other" }
+            ];
+            const businessTagOptions = [
+                { label: "新设企业", value: "new" },
+                { label: "小微企业", value: "small" },
+                { label: "科技企业", value: "tech" }
+            ];
+
+            const industryOptions = [
+                { key: "software", label: "软件和信息技术服务业" },
+                { key: "retail", label: "批发和零售业" },
+                { key: "manufacturing", label: "制造业" },
+                { key: "finance", label: "金融业" }
+            ];
+            const provinceOptions = [
+                { key: "beijing", label: "北京市" },
+                { key: "shanghai", label: "上海市" },
+                { key: "guangdong", label: "广东省" },
+                { key: "zhejiang", label: "浙江省" },
+                { key: "sichuan", label: "四川省" }
+            ];
+
+            function App() {
+                return html`
+                    <${Background} type="dots-green" className="page-bg">
+                        <main className="shell">
+                            <header className="hero">
+                                <${Title} size="large">测试表单页<//>
+                                <p>
+                                    打开扩展侧边栏后点击“一键填充”，可验证文本、下拉框、单选、多选和日期时间等控件。
+                                    文本框、单选、多选、「UI 库下拉框」和「UI 库日期时间」使用 animal-island-ui 组件，其余下拉框与「日期时间」保留原生控件。
+                                </p>
+                            </header>
+
+                            <form id="nativeForm" className="shell" onSubmit=${(event) => event.preventDefault()}>
+                                <${Section} title="身份与账户" color="app-teal">
+                                    <${TextField} id="creditCode" label="统一社会信用代码" />
+                                    <${TextField} id="fullName" label="姓名" />
+                                    <${TextField} id="idNumber" label="身份证号" />
+                                    <${TextField} id="bankCard" label="银行卡号" />
+                                    <${TextField} id="account" label="账号" />
+                                <//>
+
+                                <${Section} title="联系方式" color="app-orange">
+                                    <${TextField} id="mobile" label="手机号" />
+                                    <${TextField} id="email" label="邮箱" />
+                                    <${TextField} id="landline" label="固定电话" />
+                                    <${TextField} id="address" label="地址" />
+                                    <${TextField} id="postalCode" name="postalCode" autoComplete="postal-code" label="邮政编码" />
+                                    <div className="field">
+                                        <label htmlFor="contactType">联系方式类型</label>
+                                        <select id="contactType" name="contactType" className="native-control">
+                                            <option value="">请选择</option>
+                                            <option value="mobile">手机号</option>
+                                            <option value="landline">固定电话</option>
+                                            <option value="email">邮箱</option>
+                                            <option value="disabled" disabled>不可用选项</option>
+                                        </select>
+                                    </div>
+                                <//>
+
+                                <${Section} title="选择控件" color="app-pink">
+                                    <div className="field">
+                                        <label htmlFor="businessScopes">经营范围（可多选）</label>
+                                        <select id="businessScopes" name="businessScopes" multiple className="native-control">
+                                            <option value="software">软件开发</option>
+                                            <option value="consulting">企业咨询</option>
+                                            <option value="retail">商品零售</option>
+                                            <option value="disabled" disabled>不可用选项</option>
+                                        </select>
+                                    </div>
+                                    <fieldset className="field">
+                                        <legend>联系人类型（单选）</legend>
+                                        <${NativeAttrs} name="contactRole" values=${contactRoleOptions.map((option) => option.value)}>
+                                            <${Radio} options=${contactRoleOptions} direction="vertical" />
+                                        <//>
+                                    </fieldset>
+                                    <fieldset className="field">
+                                        <legend>业务标签（多选）</legend>
+                                        <${NativeAttrs} name="businessTags" values=${businessTagOptions.map((option) => option.value)}>
+                                            <${Checkbox} options=${businessTagOptions} direction="vertical" />
+                                        <//>
+                                    </fieldset>
+                                    <div className="field">
+                                        <span className="field-label">独立复选框</span>
+                                        <label className="native-check" htmlFor="accepted">
+                                            <input id="accepted" type="checkbox" />
+                                            已确认测试数据仅用于联调
+                                        </label>
+                                    </div>
+                                <//>
+
+                                <${Section} title="日期时间" color="app-blue" note="原生 date / month / time / datetime-local / week">
+                                    <${NativeField} id="applyDate" label="申请日期" type="date" min="2020-01-01" max="2030-12-31" step="3" />
+                                    <${NativeField} id="applyMonth" label="申报月份" type="month" min="2020-01" max="2030-12" />
+                                    <${NativeField} id="appointmentTime" label="预约时间" type="time" min="08:00" max="18:00" />
+                                    <${NativeField} id="meetingAt" label="会议时间" type="datetime-local" min="2020-01-01T08:00" max="2030-12-31T18:00" />
+                                    <${NativeField} id="reportWeek" label="报告周" type="week" min="2020-W01" max="2030-W52" />
+                                <//>
+
+                                <${Section} title="UI 库下拉框" color="app-teal" note="animal-island-ui Select，非原生控件">
+                                    <${SelectField} id="uiIndustry" label="所属行业" options=${industryOptions} placeholder="请选择行业" />
+                                    <${SelectField} id="uiProvince" label="所在省份（可搜索）" options=${provinceOptions} placeholder="输入或选择省份" showSearch />
+                                    <${SelectField} id="uiDisabledSelect" label="禁用下拉框（应跳过）" options=${industryOptions} placeholder="不可选择" disabled />
+                                <//>
+
+                                <${Section} title="UI 库日期时间" color="app-red" note="animal-island-ui DatePicker / TimePicker，非原生控件">
+                                    <${PickerField} id="uiStartDate" label="开业日期" component=${DatePicker} placeholder="请选择日期" showToday />
+                                    <${PickerField} id="uiBillingMonth" label="账单月份" component=${DatePicker} picker="month" placeholder="请选择月份" />
+                                    <${PickerField} id="uiContractRange" label="合同起止日期" component=${DatePicker} range placeholder="请选择日期范围" />
+                                    <${PickerField} id="uiCheckInTime" label="签到时间" component=${TimePicker} placeholder="请选择时间" />
+                                    <${PickerField} id="uiVisitTime" label="来访时段（15 分钟步进）" component=${TimePicker} format="HH:mm" minuteStep=${15} placeholder="请选择时间" />
+                                <//>
+
+                                <${Section} title="兜底字段" color="app-green" note="无明确语义的标签">
+                                    <${TextField} id="fallbackArea" label="面积" placeholder="请输入" />
+                                    <${TextField} id="fallbackTotalPrice" label="总价" placeholder="请输入" />
+                                    <${TextField} id="fallbackRatio" label="比例" placeholder="请输入" maxLength=${3} />
+                                    <${TextField} id="fallbackDay" label="日" placeholder="请输入" />
+                                    <${TextField} id="fallbackExtraNote" label="额外说明" placeholder="请输入" />
+                                <//>
+
+                                <${Section} title="粘贴与跳过" color="app-yellow">
+                                    <div className="field field-wide">
+                                        <label htmlFor="remark">整组复制粘贴区</label>
+                                        <textarea id="remark" className="native-control" placeholder="把整组测试数据粘贴到这里"></textarea>
+                                    </div>
+                                    <${TextField} id="readonlyField" label="只读控件（应跳过）" defaultValue="不会被覆盖" readOnly />
+                                    <${TextField} id="disabledField" label="禁用控件（应跳过）" defaultValue="不会被覆盖" disabled />
+                                <//>
+                            </form>
+
+                            <${Card} type="dashed" className="hint">
+                                <${Title} variant="layer" size="small">预期结果<//>
+                                <div>
+                                    文本字段写入匹配数据；面积、总价和比例写入整数，“日”写入 1 至 31，“额外说明”写入测试文本；下拉框选择有效选项；每组单选选中一个；多选至少选中一个；日期时间随机生成并处于约束范围内（申请日期以 2020-01-01 为基准，每隔 3 天可选）；只读和禁用控件保持不变。
+                                </div>
+                                <div className="field-note">
+                                    「UI 库下拉框」和「UI 库日期时间」分组是非原生组件，目前用于观察扩展对非原生选择器的行为，可手动点选验证面板与「当前值」。
+                                </div>
+                            <//>
+                        </main>
+                    <//>
+                `;
+            }
+
+            createRoot(document.getElementById("app")).render(html`<${App} />`);
+        </script>
     </body>
 </html>
