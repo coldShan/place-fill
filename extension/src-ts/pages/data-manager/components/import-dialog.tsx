@@ -1,4 +1,5 @@
 import { useState } from "preact/hooks";
+import { Button } from "animal-island-ui";
 import type { ImportedFavorite } from "../lib/import-export";
 import type { SystemProfile } from "../../../shared/system-scope";
 import { getFavoriteTitle } from "../lib/display";
@@ -41,13 +42,13 @@ export function ImportDialog(props: {
       footer={
         count ? (
           <>
-            <button type="button" class="dm-secondary-btn" onClick={props.onClose}>取消</button>
-            <button type="button" class="dm-primary-btn" disabled={submitting} onClick={function () { void submit(); }}>
+            <Button onClick={props.onClose}>取消</Button>
+            <Button type="primary" disabled={submitting} onClick={function () { void submit(); }}>
               导入 {count} 条
-            </button>
+            </Button>
           </>
         ) : (
-          <button type="button" class="dm-primary-btn" onClick={props.onClose}>知道了</button>
+          <Button type="primary" onClick={props.onClose}>知道了</Button>
         )
       }
     >

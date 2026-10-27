@@ -1,4 +1,5 @@
 import type { ComponentChildren } from "preact";
+import { Button, Input, Tag } from "animal-island-ui";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { SystemProfile } from "../../../shared/system-scope";
 import {
@@ -98,8 +99,8 @@ export function SystemEditor(props: {
         <>
           <span class="dm-drawer-foot-hint">{problem || "⌘/Ctrl + S 保存"}</span>
           <span class="dm-drawer-foot-spacer" />
-          <button type="button" class="dm-secondary-btn" onClick={props.onCancel}>取消</button>
-          <button type="submit" form={formId} class="dm-primary-btn" disabled={!!problem || saving}>保存</button>
+          <Button onClick={props.onCancel}>取消</Button>
+          <Button type="primary" htmlType="submit" form={formId} disabled={!!problem || saving}>保存</Button>
         </>
       }
     >
@@ -111,16 +112,16 @@ export function SystemEditor(props: {
       >
         {props.entry && props.liveEntry === null ? (
           <div class="dm-banner is-warning" role="status">
-            <Icon name="circle-alert" />
+            <Icon name="alert" />
             <span class="dm-banner-text">这个系统已在其他页面被删除，保存后将重新创建。</span>
           </div>
         ) : null}
         {props.entry && props.liveEntry && props.liveEntry.updatedAt !== props.entry.updatedAt ? (
           <div class="dm-banner is-info" role="status">
-            <Icon name="circle-alert" />
+            <Icon name="alert" />
             <span class="dm-banner-text">这个系统已在其他页面更新，保存将覆盖那次修改。</span>
             {props.onLoadLatest ? (
-              <button type="button" class="dm-link-btn" onClick={props.onLoadLatest}>载入最新</button>
+              <Button type="link" size="small" onClick={props.onLoadLatest}>载入最新</Button>
             ) : null}
           </div>
         ) : null}
@@ -129,13 +130,14 @@ export function SystemEditor(props: {
           <h3 class="dm-detail-group-title">基本信息</h3>
           <label class="dm-form-field">
             <span class="dm-form-label">名称</span>
-            <input
-              class="dm-input"
+            <Input
+              className="dm-field-input"
+              shadow
               type="text"
               maxLength={NAME_MAX_LENGTH}
               value={draft.name}
               placeholder="如：客户管理系统"
-              onInput={function (event) {
+              onChange={function (event) {
                 const value = event.currentTarget.value;
                 setDraft(function (current) { return { ...current, name: value }; });
               }}
@@ -148,13 +150,14 @@ export function SystemEditor(props: {
           {draft.titles.map(function (title, index) {
             return (
               <div class="dm-row-field" key={index}>
-                <input
-                  class="dm-input"
+                <Input
+                  className="dm-field-input"
+                  shadow
                   type="text"
                   value={title}
                   placeholder="如：客户管理"
                   aria-label={"标题关键词 " + (index + 1)}
-                  onInput={function (event) {
+                  onChange={function (event) {
                     const value = event.currentTarget.value;
                     updateTitles(function (titles) {
                       return titles.map(function (item, position) { return position === index ? value : item; });
@@ -162,7 +165,7 @@ export function SystemEditor(props: {
                   }}
                 />
                 <IconButton
-                  icon="x"
+                  icon="close"
                   label="删除关键词"
                   onClick={function () {
                     updateTitles(function (titles) {
@@ -174,14 +177,9 @@ export function SystemEditor(props: {
             );
           })}
           <div>
-            <button
-              type="button"
-              class="dm-ghost-btn is-small"
-              onClick={function () { updateTitles(function (titles) { return titles.concat(""); }); }}
-            >
-              <Icon name="plus" />
+            <Button type="dashed" size="small" icon={<Icon name="plus" />} onClick={function () { updateTitles(function (titles) { return titles.concat(""); }); }}>
               添加关键词
-            </button>
+            </Button>
           </div>
         </section>
         <section class="dm-detail-group is-compact">
@@ -193,10 +191,10 @@ export function SystemEditor(props: {
                 <div class="dm-env-card-head">
                   <span class="dm-env-card-title">
                     环境 {index + 1}
-                    {environment.autoAdded ? <span class="dm-badge">自动</span> : null}
+                    {environment.autoAdded ? <Tag size="small" color="app-blue" className="dm-badge">自动</Tag> : null}
                   </span>
                   <IconButton
-                    icon="trash-2"
+                    icon="trash"
                     label={"删除环境 " + (index + 1)}
                     tone="danger"
                     onClick={function () {
@@ -212,36 +210,39 @@ export function SystemEditor(props: {
                 <div class="dm-env-grid">
                   <div class="dm-form-field">
                     <label class="dm-form-label" for={prefix + "-host"}>hostname</label>
-                    <input
+                    <Input
+                      className="dm-field-input"
+                      shadow
                       id={prefix + "-host"}
-                      class="dm-input"
                       type="text"
                       value={environment.hostname}
                       placeholder="如：localhost 或 test.example.com"
-                      onInput={function (event) { updateEnvironment(index, { hostname: event.currentTarget.value }); }}
+                      onChange={function (event) { updateEnvironment(index, { hostname: event.currentTarget.value }); }}
                     />
                   </div>
                   <div class="dm-form-field">
                     <label class="dm-form-label" for={prefix + "-port"}>端口</label>
-                    <input
+                    <Input
+                      className="dm-field-input"
+                      shadow
                       id={prefix + "-port"}
-                      class="dm-input"
                       type="text"
                       inputMode="numeric"
                       value={environment.port}
                       placeholder="可留空"
-                      onInput={function (event) { updateEnvironment(index, { port: event.currentTarget.value }); }}
+                      onChange={function (event) { updateEnvironment(index, { port: event.currentTarget.value }); }}
                     />
                   </div>
                   <div class="dm-form-field is-wide">
                     <label class="dm-form-label" for={prefix + "-path"}>末端 path（可选）</label>
-                    <input
+                    <Input
+                      className="dm-field-input"
+                      shadow
                       id={prefix + "-path"}
-                      class="dm-input"
                       type="text"
                       value={environment.lastPath}
                       placeholder="URL 路径的最后一段，如 login；留空则不参与匹配"
-                      onInput={function (event) { updateEnvironment(index, { lastPath: event.currentTarget.value }); }}
+                      onChange={function (event) { updateEnvironment(index, { lastPath: event.currentTarget.value }); }}
                     />
                   </div>
                 </div>
@@ -250,13 +251,14 @@ export function SystemEditor(props: {
                   {environment.query.map(function (row, rowIndex) {
                     return (
                       <div class="dm-query-row" key={rowIndex}>
-                        <input
-                          class="dm-input"
+                        <Input
+                          className="dm-field-input"
+                          shadow
                           type="text"
                           value={row.key}
                           placeholder="参数名"
                           aria-label={"环境 " + (index + 1) + " 参数名 " + (rowIndex + 1)}
-                          onInput={function (event) {
+                          onChange={function (event) {
                             const value = event.currentTarget.value;
                             updateEnvironment(index, {
                               query: environment.query.map(function (item, position) {
@@ -266,13 +268,14 @@ export function SystemEditor(props: {
                           }}
                         />
                         <span class="dm-query-equals" aria-hidden="true">=</span>
-                        <input
-                          class="dm-input"
+                        <Input
+                          className="dm-field-input"
+                          shadow
                           type="text"
                           value={row.value}
                           placeholder="值"
                           aria-label={"环境 " + (index + 1) + " 参数值 " + (rowIndex + 1)}
-                          onInput={function (event) {
+                          onChange={function (event) {
                             const value = event.currentTarget.value;
                             updateEnvironment(index, {
                               query: environment.query.map(function (item, position) {
@@ -282,7 +285,7 @@ export function SystemEditor(props: {
                           }}
                         />
                         <IconButton
-                          icon="x"
+                          icon="close"
                           label="删除参数"
                           onClick={function () {
                             updateEnvironment(index, {
@@ -294,34 +297,18 @@ export function SystemEditor(props: {
                     );
                   })}
                   <div>
-                    <button
-                      type="button"
-                      class="dm-ghost-btn is-small"
-                      onClick={function () {
-                        updateEnvironment(index, { query: environment.query.concat({ key: "", value: "" }) });
-                      }}
-                    >
-                      <Icon name="plus" />
+                    <Button type="dashed" size="small" icon={<Icon name="plus" />} onClick={function () { updateEnvironment(index, { query: environment.query.concat({ key: "", value: "" }) }); }}>
                       添加参数
-                    </button>
+                    </Button>
                   </div>
                 </div>
               </div>
             );
           })}
           <div>
-            <button
-              type="button"
-              class="dm-ghost-btn is-small"
-              onClick={function () {
-                setDraft(function (current) {
-                  return { ...current, environments: current.environments.concat(createBlankEnvironmentDraft()) };
-                });
-              }}
-            >
-              <Icon name="plus" />
+            <Button type="dashed" size="small" icon={<Icon name="plus" />} onClick={function () { setDraft(function (current) { return { ...current, environments: current.environments.concat(createBlankEnvironmentDraft()) }; }); }}>
               添加环境
-            </button>
+            </Button>
           </div>
         </section>
       </form>

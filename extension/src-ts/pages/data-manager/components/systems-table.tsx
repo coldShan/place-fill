@@ -1,8 +1,15 @@
 import type { SystemProfile } from "../../../shared/system-scope";
-import { getSystemStatus, SYSTEM_STATUS_LABELS } from "../lib/systems";
+import { Tag, type TagColor } from "animal-island-ui";
+import { getSystemStatus, SYSTEM_STATUS_LABELS, type SystemStatus } from "../lib/systems";
 import type { SystemStats } from "../state/use-systems";
 import { Highlight } from "./highlight";
 import { IconButton } from "./icon-button";
+
+const STATUS_COLORS: Record<SystemStatus, TagColor> = {
+  enabled: "app-green",
+  disabled: "default",
+  anomaly: "app-orange"
+};
 
 export function SystemsTable(props: {
   systems: SystemProfile[];
@@ -64,14 +71,14 @@ export function SystemsTable(props: {
                 </td>
                 <td class="dm-col-number">{system.environments.length}</td>
                 <td>
-                  <span class={"dm-status is-" + status}>{SYSTEM_STATUS_LABELS[status]}</span>
+                  <Tag size="small" variant="soft" color={STATUS_COLORS[status]} className="dm-status">{SYSTEM_STATUS_LABELS[status]}</Tag>
                 </td>
                 <td class="dm-col-number">{stats.favorites}</td>
                 <td class="dm-col-number">{stats.history}</td>
                 <td class="dm-col-number">{stats.annotations}</td>
                 <td class="dm-col-actions">
                   <div class="dm-row-actions">
-                    <IconButton icon="trash-2" label="删除" tone="danger" onClick={function () { props.onDelete(system.id); }} />
+                    <IconButton icon="trash" label="删除" tone="danger" onClick={function () { props.onDelete(system.id); }} />
                   </div>
                 </td>
               </tr>

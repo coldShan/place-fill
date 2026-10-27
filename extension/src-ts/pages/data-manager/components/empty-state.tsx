@@ -1,15 +1,16 @@
 import type { ComponentChildren } from "preact";
-import { Icon } from "./icon";
+import { Card } from "animal-island-ui";
+import { Icon, type IconName } from "./icon";
 
-export function EmptyState(props: { icon: string; title: string; description: string; children?: ComponentChildren }) {
+export function EmptyState(props: { icon: IconName; title: string; description: string; children?: ComponentChildren }) {
   return (
-    <section class="dm-empty-state">
+    <Card type="dashed" className="dm-empty-state">
       <span class="dm-empty-icon">
-        <Icon name={props.icon} />
+        <Icon name={props.icon} size={32} />
       </span>
       <h2>{props.title}</h2>
       <p>{props.description}</p>
       {props.children}
-    </section>
+    </Card>
   );
 }

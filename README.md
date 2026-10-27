@@ -19,7 +19,7 @@
 - **字段标注**：输入框旁快捷填充，支持右键手动标注，标注在同一系统内共享复用；可选配 OpenAI-compatible 接口辅助识别。
 - **按系统隔离**：站点开关、常用数据、生成记录和字段标注按「业务系统」统一隔离，同一系统的本地、测试等不同环境共享配置，同一个 localhost 端口上的不同项目互不串数据；无法识别为系统时按下方兜底规则隔离。
 - **系统标注**：数据管理页的「系统标注」标签页可查看和搜索系统，点击列表项直接进入编辑，修改名称、标题关键词和环境（主机、端口、标识参数、末端路径），手动新增、删除系统，并查看识别异常提示。
-- **数据管理**：按系统（或兜底站点）管理常用数据与生成记录，支持全字段搜索、点击字段即复制、详情抽屉内编辑（名称备注、格式提示、单字段或整组随机生成），可将常用数据复制到其他系统或站点，并按系统导入导出常用数据；页面实时同步并跟随系统暗色模式。
+- **数据管理**：按系统（或兜底站点）管理常用数据与生成记录，支持全字段搜索、点击字段即复制、详情抽屉内编辑（名称备注、格式提示、单字段或整组随机生成），可将常用数据复制到其他系统或站点，并按系统导入导出常用数据；页面实时同步，采用 animal-island-ui 动森风格（仅浅色）。
 - **备份恢复**：支持全部数据导出与恢复、每周备份提醒；Chrome 122+ 可授权本地目录自动备份。
 
 ## 安装与使用
@@ -62,7 +62,7 @@ pnpm test          # 全部测试
 
 本地调试：在 `chrome://extensions` 加载 `extension/`。手动验证页面见 [mock-form/](mock-form/)，包含原生控件（`index.html`，animal-island-ui 动森风格，需联网加载 CDN）、Element UI 和 Element Plus 示例。
 
-主要目录：`extension/src/` 为 JavaScript 模块，`extension/src-ts/` 为 TypeScript 源码（数据管理页位于 `extension/src-ts/pages/data-manager/`，使用 Preact + TSX），`extension/generated/` 为构建产物，`tests/` 为自动化测试。修改 TypeScript 后需重新构建，不要手动编辑构建产物。
+主要目录：`extension/src/` 为 JavaScript 模块，`extension/src-ts/` 为 TypeScript 源码（数据管理页位于 `extension/src-ts/pages/data-manager/`，使用 Preact + TSX 与 animal-island-ui（经 preact/compat）），`extension/generated/` 为构建产物，`tests/` 为自动化测试。修改 TypeScript 后需重新构建，不要手动编辑构建产物。
 
 打包与发布：
 

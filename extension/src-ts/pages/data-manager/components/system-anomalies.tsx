@@ -1,4 +1,5 @@
 import type { SystemProfile } from "../../../shared/system-scope";
+import { Button } from "animal-island-ui";
 import { formatDisplayTime } from "../lib/display";
 import { DELETED_SYSTEM_LABEL } from "../lib/scope-label";
 import { Icon } from "./icon";
@@ -18,11 +19,11 @@ export function SystemAnomalies(props: {
     <section class="dm-detail-group">
       <h3 class="dm-detail-group-title">异常提醒</h3>
       <div class="dm-banner is-warning dm-anomaly-banner" role="alert">
-        <Icon name="circle-alert" />
+        <Icon name="alert" />
         <span class="dm-banner-text">
           以下页面所在的域名属于本系统，但页面标题命中了其他系统，可能需要调整归属。
         </span>
-        <button type="button" class="dm-link-btn" onClick={function () { props.onDismiss(system.id); }}>忽略</button>
+        <Button type="link" size="small" onClick={function () { props.onDismiss(system.id); }}>忽略</Button>
       </div>
       <ul class="dm-anomaly-list">
         {system.anomalies.map(function (anomaly) {

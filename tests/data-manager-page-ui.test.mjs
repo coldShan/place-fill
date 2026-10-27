@@ -8,7 +8,6 @@ const here = dirname(fileURLToPath(import.meta.url));
 const pageDir = join(here, "../extension/src-ts/pages/data-manager");
 const pageHtml = readFileSync(join(here, "../extension/data-manager.html"), "utf8");
 const pageLoader = readFileSync(join(here, "../extension/src/data-manager-loader.js"), "utf8");
-const themeStyles = readFileSync(join(here, "../extension/src/theme.css"), "utf8");
 const buildScript = readFileSync(join(here, "../scripts/build-extension.mjs"), "utf8");
 
 function listSourceFiles(dir) {
@@ -51,21 +50,35 @@ test("data manager page loads every asset through the fingerprinting loader", ()
   assert.doesNotMatch(pageHtml, /<script src=/);
 });
 
-test("data manager blue actions use the shared brand blue", () => {
-  assert.match(themeStyles, /--place-fill-accent-rgb:\s*43 127 216;/);
-  assert.match(pageStyles, /\.dm-primary-btn\s*\{[\s\S]*?background:\s*rgb\(var\(--place-fill-accent-rgb\)\);/);
+test("data manager is built on animal-island-ui through preact/compat", () => {
+  assert.match(buildScript, /find: \/\^react\$\/, replacement: "preact\/compat"/);
+  assert.match(buildScript, /find: \/\^react-dom\$\/, replacement: "preact\/compat"/);
+  assert.match(buildScript, /find: \/\^react\\\/jsx-runtime\$\/, replacement: "preact\/jsx-runtime"/);
+  assert.match(readPageFile("main.tsx"), /import "animal-island-ui\/style";\s*import "\.\/style\.css";/);
+  assert.match(pageSource, /from "animal-island-ui"/);
+  assert.match(pageSource, /<Button type="primary"/);
+  assert.match(pageSource, /<Background type="default" className="dm-app">/);
+  assert.doesNotMatch(pageSource, /dm-(primary|secondary|danger|link)-btn/);
 });
 
-test("data manager follows the system dark mode through design tokens", () => {
-  assert.match(pageStyles, /@media \(prefers-color-scheme: dark\)\s*\{\s*:root\s*\{[\s\S]*?color-scheme:\s*dark;[\s\S]*?--dm-surface:/);
-  assert.doesNotMatch(pageStyles, /dm-ambient/);
+test("data manager build trims the bundled Chinese fonts and unused scene images", () => {
+  assert.match(buildScript, /chinese-simplified/);
+  assert.match(buildScript, /sweet-corner\|coffee-break/);
+  assert.match(buildScript, /preact\/compat\/client/);
+});
+
+test("data manager is light only and styled from the animal-island tokens", () => {
+  assert.match(pageStyles, /color-scheme:\s*light;/);
+  assert.doesNotMatch(pageStyles, /prefers-color-scheme:\s*dark/);
+  assert.match(pageStyles, /var\(--animal-primary-color/);
+  assert.doesNotMatch(pageStyles, /place-fill-accent-rgb/);
   assert.doesNotMatch(pageStyles, /backdrop-filter/);
 });
 
-test("data manager replaces native confirm with a styled dialog", () => {
+test("data manager replaces native confirm with the library modal", () => {
   assert.doesNotMatch(pageSource, /window\.confirm/);
-  assert.match(pageSource, /role="dialog"/);
-  assert.match(pageSource, /aria-modal="true"/);
+  assert.match(readPageFile("components/dialog.tsx"), /<Modal\s[\s\S]*?typewriter=\{false\}/);
+  assert.match(readPageFile("state/use-confirm.tsx"), /<Dialog/);
 });
 
 test("data manager shows the current site and guides users without a scope", () => {
@@ -120,10 +133,13 @@ test("favorites stay sortable by drag and keyboard", () => {
   assert.match(pageSource, /ArrowDown/);
 });
 
-test("icons are rendered from local Lucide assets through the icon asset map", () => {
-  assert.match(pageSource, /ChromeTestDataIconAssets/);
-  assert.match(pageSource, /--ctdp-icon-url/);
+test("icons come from naive-icons through a single name map", () => {
+  const icon = readPageFile("components/icon.tsx");
+  assert.match(icon, /from "naive-icons\/icons\/[A-Za-z]+Icon"/);
+  assert.match(icon, /export type IconName = keyof typeof ICONS;/);
+  assert.doesNotMatch(pageSource, /ChromeTestDataIconAssets/);
   assert.doesNotMatch(pageSource, /<svg/);
+  assert.doesNotMatch(pageLoader, /icon-assets\.js|theme\.css/);
 });
 
 test("table headers stay sticky while the table body scrolls", () => {
@@ -165,7 +181,7 @@ test("systems tab lists, edits and deletes systems through background registry m
   assert.match(app, /notice=\{editingSystemLive \? \(\s*<SystemAnomalies/);
   assert.doesNotMatch(app, /view: "systems", id/);
   assert.doesNotMatch(readPageFile("components/systems-table.tsx"), /icon="pencil"/);
-  assert.match(readPageFile("components/delete-system-dialog.tsx"), /type="radio"/);
+  assert.match(readPageFile("components/delete-system-dialog.tsx"), /<Radio\b/);
 });
 
 test("scopes are displayed through formatScopeLabel in the header and copy dialog", () => {

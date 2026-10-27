@@ -1,25 +1,26 @@
-import { Icon } from "./icon";
+import { Button } from "animal-island-ui";
+import { Icon, type IconName } from "./icon";
 
 export function IconButton(props: {
-  icon: string;
+  icon: IconName;
   label: string;
   onClick: () => void;
   tone?: "accent" | "danger";
   disabled?: boolean;
 }) {
   return (
-    <button
-      type="button"
-      class={"dm-icon-btn" + (props.tone ? " is-" + props.tone : "")}
+    <Button
+      type="text"
+      size="small"
+      className={"dm-icon-btn" + (props.tone ? " is-" + props.tone : "")}
       aria-label={props.label}
       title={props.label}
       disabled={props.disabled}
+      icon={<Icon name={props.icon} fill={props.tone === "accent" && props.icon === "star" ? "#f5c31c" : undefined} />}
       onClick={function (event) {
         event.stopPropagation();
         props.onClick();
       }}
-    >
-      <Icon name={props.icon} />
-    </button>
+    />
   );
 }

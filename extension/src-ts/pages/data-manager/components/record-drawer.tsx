@@ -1,4 +1,5 @@
 import type { ComponentChildren } from "preact";
+import { Tag } from "animal-island-ui";
 import { getFieldLabel, type ProfileFieldKey, type ProfileFieldMap } from "../page-model";
 import { isMonospaceField } from "../lib/columns";
 import { FIELD_GROUPS } from "../lib/field-groups";
@@ -20,12 +21,12 @@ export function DrawerShell(props: {
         <div class="dm-drawer-heading">
           <span class="dm-drawer-eyebrow">
             {props.eyebrow}
-            {props.badge ? <span class="dm-badge">{props.badge}</span> : null}
+            {props.badge ? <Tag size="small" color="app-yellow" className="dm-badge">{props.badge}</Tag> : null}
           </span>
           <h2 class="dm-drawer-title" title={props.title}>{props.title}</h2>
           {props.subtitle ? <p class="dm-drawer-subtitle">{props.subtitle}</p> : null}
         </div>
-        <IconButton icon="x" label="关闭详情" onClick={props.onClose} />
+        <IconButton icon="close" label="关闭详情" onClick={props.onClose} />
       </header>
       <div class="dm-drawer-body">{props.children}</div>
       {props.footer ? <footer class="dm-drawer-foot">{props.footer}</footer> : null}

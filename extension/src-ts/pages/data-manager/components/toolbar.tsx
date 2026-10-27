@@ -40,6 +40,7 @@ export function Toolbar(props: {
                 event.currentTarget.parentElement?.querySelector<HTMLElement>('[data-view="' + next + '"]')?.focus();
               }}
             >
+              <span class="dm-tab-dot" aria-hidden="true">{active ? "●" : "○"}</span>
               {VIEW_LABELS[item]}
               <span class="dm-tab-count">{props.counts[item]}</span>
             </button>

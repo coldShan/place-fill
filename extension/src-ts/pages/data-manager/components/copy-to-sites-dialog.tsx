@@ -1,4 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
+import { Button, Checkbox, Input } from "animal-island-ui";
 import { listScopeSummaries, type ScopeSummary } from "../page-model";
 import type { SystemProfile } from "../../../shared/system-scope";
 import { buildCopyTargets, parseScopeInput } from "../lib/scope-input";
@@ -34,14 +35,6 @@ export function CopyToSitesDialog(props: {
       || site.scope.includes(keyword)
       || formatScopeLabel(site.scope, props.systems).toLowerCase().includes(keyword);
   });
-
-  function toggle(scope: string): void {
-    setSelected(function (current) {
-      return current.includes(scope)
-        ? current.filter(function (item) { return item !== scope; })
-        : current.concat(scope);
-    });
-  }
 
   function addManualSite(): void {
     const parsed = parseScopeInput(manualInput, props.scope, props.systems);
@@ -80,57 +73,66 @@ export function CopyToSitesDialog(props: {
       onClose={props.onClose}
       footer={
         <>
-          <button type="button" class="dm-secondary-btn" onClick={props.onClose}>取消</button>
-          <button
-            type="button"
-            class="dm-primary-btn"
-            disabled={!selected.length || submitting}
-            onClick={function () { void submit(); }}
-          >
+          <Button onClick={props.onClose}>取消</Button>
+          <Button type="primary" disabled={!selected.length || submitting} onClick={function () { void submit(); }}>
             {selected.length ? "复制到 " + selected.length + " 个站点" : "选择目标站点"}
-          </button>
+          </Button>
         </>
       }
     >
       <div class="dm-site-picker">
-        <label class="dm-search is-block">
-          <Icon name="search" class="dm-search-icon" />
-          <input
-            type="search"
-            class="dm-search-input"
-            value={filter}
-            placeholder="筛选站点"
-            aria-label="筛选站点"
-            onInput={function (event) { setFilter(event.currentTarget.value); }}
-          />
-        </label>
+        <Input
+          type="search"
+          size="small"
+          className="dm-search"
+          shadow
+          value={filter}
+          placeholder="筛选站点"
+          aria-label="筛选站点"
+          prefix={<Icon name="search" class="dm-search-icon" />}
+          allowClear
+          clearAriaLabel="清空筛选"
+          onClear={function () { setFilter(""); }}
+          onChange={function (event) { setFilter(event.currentTarget.value); }}
+        />
         <div class="dm-site-list" role="group" aria-label="目标站点">
           {sites === null ? <p class="dm-site-empty">正在读取站点…</p> : null}
           {sites !== null && !visibleSites.length ? (
             <p class="dm-site-empty">{sites.length ? "没有匹配的站点" : "还没有其他站点的数据，可在下方手动添加。"}</p>
           ) : null}
-          {visibleSites.map(function (site) {
-            const checked = selected.includes(site.scope);
-            return (
-              <label key={site.scope} class={"dm-site-option" + (checked ? " is-checked" : "")}>
-                <input type="checkbox" checked={checked} onChange={function () { toggle(site.scope); }} />
-                <span class="dm-site-option-name" title={site.scope}>{formatScopeLabel(site.scope, props.systems)}</span>
-                <span class="dm-site-option-meta">常用 {site.favorites} · 记录 {site.history}</span>
-              </label>
-            );
-          })}
+          {visibleSites.length ? (
+            <Checkbox
+              className="dm-check-list"
+              direction="vertical"
+              value={selected}
+              options={visibleSites.map(function (site) {
+                return {
+                  value: site.scope,
+                  label: (
+                    <span class="dm-site-option" title={site.scope}>
+                      <span class="dm-site-option-name">{formatScopeLabel(site.scope, props.systems)}</span>
+                      <span class="dm-site-option-meta">常用 {site.favorites} · 记录 {site.history}</span>
+                    </span>
+                  )
+                };
+              })}
+              onChange={function (values) { setSelected(values.map(String)); }}
+            />
+          ) : null}
         </div>
         <div class="dm-form-field">
           <span class="dm-form-label">其他站点</span>
           <div class="dm-inline-form">
-            <input
-              class={"dm-input" + (manualError ? " is-warning" : "")}
-              type="text"
+            <Input
+              className="dm-field-input"
+              shadow
+              size="small"
+              status={manualError ? "warning" : undefined}
               value={manualInput}
               placeholder="输入域名或粘贴网址"
               aria-label="输入其他站点"
               aria-describedby={manualError ? "dm-manual-site-error" : undefined}
-              onInput={function (event) {
+              onChange={function (event) {
                 setManualInput(event.currentTarget.value);
                 setManualError("");
               }}
@@ -140,14 +142,13 @@ export function CopyToSitesDialog(props: {
                 addManualSite();
               }}
             />
-            <button type="button" class="dm-secondary-btn" onClick={addManualSite}>
-              <Icon name="plus" />
+            <Button size="small" icon={<Icon name="plus" />} onClick={addManualSite}>
               添加
-            </button>
+            </Button>
           </div>
           {manualError ? (
             <span id="dm-manual-site-error" class="dm-field-warning">
-              <Icon name="circle-alert" />
+              <Icon name="alert" />
               {manualError}
             </span>
           ) : null}

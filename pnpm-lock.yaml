@@ -8,6 +8,15 @@ importers:
 
   .:
     dependencies:
+      animal-island-ui:
+        specifier: 2.2.1
+        version: 2.2.1(classnames@2.5.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      classnames:
+        specifier: 2.5.1
+        version: 2.5.1
+      naive-icons:
+        specifier: 1.6.0
+        version: 1.6.0(react@19.3.1)
       preact:
         specifier: ^11.0.1
         version: 11.0.1
@@ -342,6 +351,17 @@ packages:
   '@types/node@24.12.0':
     resolution: {integrity: sha512-GYDxsZi3ChgmckRT9HPU0WEhKLP08ev/Yfcq2AstjrDASOYCSXeyjDsHg4v5t4jOj7cyDX3vmprafKlWIG9MXQ==}
 
+  animal-island-ui@2.2.1:
+    resolution: {integrity: sha512-SolLF14U8qMM7E3x+iPW3ftihDsJ7SaG8x1RwhUi42yTdzgVzdspki5wGrPWwA8dgj9Z9RntK6vyeGqnN+kNdw==}
+    engines: {node: '>=18'}
+    peerDependencies:
+      classnames: ^2.5.1
+      react: '>=17.0.0'
+      react-dom: '>=17.0.0'
+
+  classnames@2.5.1:
+    resolution: {integrity: sha512-saHYOzhIQs6wy2sVxTM6bUDsQO4F50V9RQ22qBpEdCW+I+/Wmke2HOl6lS6dTpdxVhb88/I6+Hs+438c3lfUow==}
+
   esbuild@0.27.4:
     resolution: {integrity: sha512-Rq4vbHnYkK5fws5NF7MYTU68FPRE1ajX7heQ/8QXXWqNgqqJ/GkmmyxIzUnf2Sr/bakf8l54716CcMGHYhMrrQ==}
     engines: {node: '>=18'}
@@ -363,6 +383,16 @@ packages:
 
   get-tsconfig@4.13.6:
     resolution: {integrity: sha512-shZT/QMiSHc/YBLxxOkMtgSid5HFoauqCE3/exfsEcwg1WkeqjG+V40yBbBrsD+jW2HDXcs28xOfcbm2jI8Ddw==}
+
+  naive-icons@1.6.0:
+    resolution: {integrity: sha512-wKWV2K2s8OFdaZJ6rQdxbBZnQpS5cW5yHw+UPcoooHzG/dAvrYGm9mfMHXGqVBhyBWBCqQaGcbZMQpK2SrJZJQ==}
+    engines: {node: '>=16'}
+    peerDependencies:
+      '@types/react': ^18.0.0 || ^19.0.0
+      react: '>=16.8.0'
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
 
   nanoid@3.3.11:
     resolution: {integrity: sha512-N8SpfPUnUp1bK+PMYW8qSWdl9U+wwNWI4QKxOYDy9JAro3WMX7p2OeVRF9v+347pnakNevPmiHhNmZ2HbFA76w==}
@@ -388,6 +418,15 @@ packages:
       preact-render-to-string:
         optional: true
 
+  react-dom@19.3.1:
+    resolution: {integrity: sha512-Y0bARz53lhEC1NMCASs0/j+faB/zqt3R8hpvg1e8+61ZVJ4UL0UdC4cBbXfZMcIuhrfgeILTLe+ZeBCavQPtKQ==}
+    peerDependencies:
+      react: ^19.3.1
+
+  react@19.3.1:
+    resolution: {integrity: sha512-QNhWdt7nrgVWWQG58QuGsAR3jv3Hbe4mb4vz7w2csnHavciZJgda1CPNaldF6eVxv90ud3jUXpKlHL69gO38yw==}
+    engines: {node: '>=0.10.0'}
+
   resolve-pkg-maps@1.0.0:
     resolution: {integrity: sha512-seS2Tj26TBVOC2NIc2rOe2y2ZO7efxITtLZcGSOnHHNOQ7CkiUBfw0Iw2ck6xkIhPwLhKNLS8BO+hEpngQlqzw==}
 
@@ -395,6 +434,9 @@ packages:
     resolution: {integrity: sha512-2oMpl67a3zCH9H79LeMcbDhXW/UmWG/y2zuqnF2jQq5uq9TbM9TVyXvA4+t+ne2IIkBdrLpAaRQAvo7YI/Yyeg==}
     engines: {node: '>=18.0.0', npm: '>=8.0.0'}
     hasBin: true
+
+  scheduler@0.28.0:
+    resolution: {integrity: sha512-juorfCmIkIw8tT+p5BXSm6PJjQF/ycEYmKyzURCIt/RaZIhL+PulbQ9Yu2z1HdOJDdqDTlxA1+xKBmHXJsczAw==}
 
   source-map-js@1.2.1:
     resolution: {integrity: sha512-UXWMKhLOwVKb728IUtQPXxfYU+usdybtUrK/8uGE8CQMvrhOpwvzDBwj0QhSL7MQc7vIsISBG8VQ8+IDQxpfQA==}
@@ -631,6 +673,17 @@ snapshots:
     dependencies:
       undici-types: 7.16.0
 
+  animal-island-ui@2.2.1(classnames@2.5.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+    dependencies:
+      classnames: 2.5.1
+      naive-icons: 1.6.0(react@19.3.1)
+      react: 19.3.1
+      react-dom: 19.3.1(react@19.3.1)
+    transitivePeerDependencies:
+      - '@types/react'
+
+  classnames@2.5.1: {}
+
   esbuild@0.27.4:
     optionalDependencies:
       '@esbuild/aix-ppc64': 0.27.4
@@ -671,6 +724,10 @@ snapshots:
     dependencies:
       resolve-pkg-maps: 1.0.0
 
+  naive-icons@1.6.0(react@19.3.1):
+    dependencies:
+      react: 19.3.1
+
   nanoid@3.3.11: {}
 
   picocolors@1.1.1: {}
@@ -684,6 +741,13 @@ snapshots:
       source-map-js: 1.2.1
 
   preact@11.0.1: {}
+
+  react-dom@19.3.1(react@19.3.1):
+    dependencies:
+      react: 19.3.1
+      scheduler: 0.28.0
+
+  react@19.3.1: {}
 
   resolve-pkg-maps@1.0.0: {}
 
@@ -717,6 +781,8 @@ snapshots:
       '@rollup/rollup-win32-x64-gnu': 4.59.0
       '@rollup/rollup-win32-x64-msvc': 4.59.0
       fsevents: 2.3.3
+
+  scheduler@0.28.0: {}
 
   source-map-js@1.2.1: {}
 

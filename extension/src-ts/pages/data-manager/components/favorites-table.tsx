@@ -127,7 +127,7 @@ export function FavoritesTable(props: {
                       props.onReorder(next);
                     }}
                   >
-                    <Icon name="grip-vertical" />
+                    <Icon name="drag" />
                   </button>
                 </td>
                 <td>
@@ -152,12 +152,12 @@ export function FavoritesTable(props: {
                 <td class="dm-col-actions">
                   <div class="dm-row-actions">
                     <IconButton icon="copy" label="复制整组" onClick={function () { props.onCopyAll(entry.id); }} />
-                    <IconButton icon="pencil" label="编辑" onClick={function () { props.onEdit(entry.id); }} />
+                    <IconButton icon="edit" label="编辑" onClick={function () { props.onEdit(entry.id); }} />
                     <MoreMenu
                       label="更多操作"
                       items={[
-                        { icon: "copy-plus", label: "复制到其他站点", onSelect: function () { props.onCopyToSites(entry.id); } },
-                        { icon: "trash-2", label: "删除", danger: true, onSelect: function () { props.onDelete(entry.id); } }
+                        { icon: "share", label: "复制到其他站点", onSelect: function () { props.onCopyToSites(entry.id); } },
+                        { icon: "trash", label: "删除", danger: true, onSelect: function () { props.onDelete(entry.id); } }
                       ]}
                     />
                   </div>

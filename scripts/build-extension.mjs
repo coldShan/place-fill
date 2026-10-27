@@ -20,12 +20,45 @@ function createBaseBuildConfig() {
   };
 }
 
+// 精简 animal-island-ui 打进数据管理页的资源：
+// - 自带的 Noto Sans SC 中文字体（约 3.4MB）只保留 Nunito 与拉丁子集，中文回落到系统字体；
+// - Background 组件固定引入的场景插画（约 230KB）页面没有用到，替换为空地址；
+// - 库内自带的 react-dom/client 垫片按相对路径引入、alias 拦不到，改由 preact/compat/client 提供 createRoot。
+function trimAnimalIslandAssets() {
+  return {
+    name: "trim-animal-island-assets",
+    enforce: "pre",
+    load(id) {
+      if (/animal-island-ui[\\/]dist[\\/]files[\\/](sweet-corner|coffee-break)\.[\w]+\.svg$/.test(id)) {
+        return 'export default "";';
+      }
+      if (/animal-island-ui[\\/]dist[\\/]es[\\/]_virtual[\\/]client\.js$/.test(id)) {
+        return 'import * as client from "preact/compat/client";\nexport { client as c };';
+      }
+      return null;
+    },
+    transform(code, id) {
+      if (!/animal-island-ui[\\/]dist[\\/]index\.css$/.test(id)) return null;
+      return code.replace(/@font-face\s*\{[^}]*chinese-simplified[^}]*\}/g, "");
+    }
+  };
+}
+
 const buildConfigs = [
   {
     ...createBaseBuildConfig(),
     esbuild: {
       jsx: "automatic",
       jsxImportSource: "preact"
+    },
+    plugins: [trimAnimalIslandAssets()],
+    resolve: {
+      // animal-island-ui 与 naive-icons 面向 React，打包时改由 preact/compat 提供
+      alias: [
+        { find: /^react$/, replacement: "preact/compat" },
+        { find: /^react-dom$/, replacement: "preact/compat" },
+        { find: /^react\/jsx-runtime$/, replacement: "preact/jsx-runtime" }
+      ]
     },
     build: {
       ...createBaseBuildConfig().build,

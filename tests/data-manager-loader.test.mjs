@@ -103,15 +103,13 @@ test("loadDataManagerPage attaches styles and scripts before importing the app m
       return [container, element.tagName, new URL(element.href || element.src).pathname];
     }),
     [
-      ["head", "link", "/src/theme.css"],
       ["head", "link", "/generated/data-manager.css"],
-      ["body", "script", "/src/icon-assets.js"],
       ["body", "script", "/src/generators.js"]
     ]
   );
   assert.equal(doc.appended[0].element.rel, "stylesheet");
-  assert.equal(doc.appended[2].element.async, false);
-  assert.equal(appendedBeforeImport, 4);
+  assert.equal(doc.appended[1].element.async, false);
+  assert.equal(appendedBeforeImport, 2);
   assert.equal(imported.length, 1);
   assert.match(imported[0], /\/generated\/data-manager\.js\?v=[0-9a-f]{16}$/);
 });

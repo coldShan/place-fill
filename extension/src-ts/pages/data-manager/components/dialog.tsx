@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef } from "preact/hooks";
+import { Modal } from "animal-island-ui";
 
+// 由调用方按需挂载；Modal 负责遮罩、焦点循环与 Escape 关闭。
 export function Dialog(props: {
   title: string;
   description?: string;
@@ -9,44 +10,18 @@ export function Dialog(props: {
   footer?: ComponentChildren;
   children?: ComponentChildren;
 }) {
-  const dialogRef = useRef<HTMLElement>(null);
-
-  useEffect(function () {
-    const previousFocus = document.activeElement as HTMLElement | null;
-    const node = dialogRef.current;
-    const focusTarget = node?.querySelector<HTMLElement>("[data-autofocus]") || node?.querySelector<HTMLElement>("input, button");
-    focusTarget?.focus();
-    return function () {
-      if (previousFocus && document.contains(previousFocus)) previousFocus.focus();
-    };
-  }, []);
-
   return (
-    <div
-      class="dm-dialog-layer"
-      onKeyDown={function (event) {
-        if (event.key !== "Escape") return;
-        event.stopPropagation();
-        props.onClose();
-      }}
+    <Modal
+      open
+      title={props.title}
+      width={props.wide ? 640 : 480}
+      typewriter={false}
+      className="dm-dialog"
+      onClose={props.onClose}
+      footer={props.footer ? <div class="dm-dialog-foot">{props.footer}</div> : null}
     >
-      <button type="button" class="dm-dialog-backdrop" tabIndex={-1} aria-label="关闭" onClick={props.onClose} />
-      <section
-        ref={dialogRef}
-        class={"dm-dialog" + (props.wide ? " is-wide" : "")}
-        role="dialog"
-        aria-modal="true"
-        aria-label={props.title}
-      >
-        <header class="dm-dialog-head">
-          <div>
-            <h2 class="dm-dialog-title">{props.title}</h2>
-            {props.description ? <p class="dm-dialog-desc">{props.description}</p> : null}
-          </div>
-        </header>
-        {props.children ? <div class="dm-dialog-body">{props.children}</div> : null}
-        {props.footer ? <footer class="dm-dialog-foot">{props.footer}</footer> : null}
-      </section>
-    </div>
+      {props.description ? <p class="dm-dialog-desc">{props.description}</p> : null}
+      {props.children ? <div class="dm-dialog-body">{props.children}</div> : null}
+    </Modal>
   );
 }
