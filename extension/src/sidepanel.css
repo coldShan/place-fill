@@ -115,6 +115,43 @@
   animation: ctdp-autofill-dot-pulse 1.2s ease-in-out infinite;
 }
 
+.ctdp-autofill-stop {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.36);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.14);
+  cursor: pointer;
+  pointer-events: auto;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease;
+}
+
+.ctdp-autofill-stop::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.95);
+}
+
+.ctdp-autofill-stop:hover {
+  border-color: rgba(248, 113, 113, 0.9);
+  background: rgba(248, 113, 113, 0.42);
+}
+
+.ctdp-autofill-stop:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.9);
+  outline-offset: 2px;
+}
+
 .ctdp-smartfill {
   position: absolute;
   z-index: 999999;
