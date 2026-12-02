@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import {
   MAX_OFFLINE_FORM_FIELD_COUNT,
+  buildOfflineFormFieldSnapshot,
   buildOfflineFormSnapshot
 } from "../extension/src-ts/shared/offline-form-snapshot";
 
@@ -246,4 +247,27 @@ test("offline form snapshot includes disabled and readonly controls only when re
     buildOfflineFormSnapshot({ document, includeDisabledReadonly: true }).fields.map(function (field) { return field.name; }),
     ["disabled", "readonly"]
   );
+});
+
+test("offline field snapshot numbers duplicate fingerprints and only measures matching candidates", () => {
+  let rectCalls = 0;
+  const countRects = function () {
+    rectCalls += 1;
+    return [{}];
+  };
+  const others = Array.from({ length: 50 }, function (_item, index) {
+    return createElement({ attributes: { name: "other" + index }, getClientRects: countRects });
+  });
+  const hiddenDuplicate = createElement({ attributes: { name: "mobile" }, hidden: true });
+  const first = createElement({ attributes: { name: "mobile" }, getClientRects: countRects });
+  const second = createElement({ attributes: { name: "mobile" }, getClientRects: countRects });
+  const document = createDocument([...others, hiddenDuplicate, first, second]);
+
+  assert.equal(buildOfflineFormFieldSnapshot(first, { document })?.fingerprint.endsWith("name=mobile&autocomplete=&placeholder=&aria=&labels="), true);
+  rectCalls = 0;
+  const secondSnapshot = buildOfflineFormFieldSnapshot(second, { document });
+  assert.equal(secondSnapshot?.fingerprint.endsWith("#2"), true);
+  // 自身一次 + 两个同指纹的候选；其他 50 个不同指纹的输入框不做可见性计算
+  assert.equal(rectCalls, 3);
+  assert.equal(buildOfflineFormSnapshot({ document }).fields.filter(function (field) { return field.name === "mobile"; }).map(function (field) { return field.fingerprint.endsWith("#2"); }).join(","), "false,true");
 });

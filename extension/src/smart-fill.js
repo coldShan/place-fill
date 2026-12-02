@@ -336,12 +336,35 @@
     return Array.from(doc.querySelectorAll('input, textarea, [contenteditable], [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]')).filter(isEditableCandidate);
   }
 
+  // 同一轮同步计算里（识别、指纹、autocomplete）会多次读取同一字段的快照；
+  // 结果按元素缓存到当前任务结束，避免重复扫描整页
+  let offlineFieldCache = null;
+
+  function getOfflineFieldCache() {
+    if (offlineFieldCache) return offlineFieldCache;
+    offlineFieldCache = new Map();
+    const clear = function () {
+      offlineFieldCache = null;
+    };
+    if (typeof queueMicrotask === "function") queueMicrotask(clear);
+    else Promise.resolve().then(clear);
+    return offlineFieldCache;
+  }
+
   function getOfflineFormField(element, env) {
     if (!offlineFormSnapshotApi || typeof offlineFormSnapshotApi.buildOfflineFormFieldSnapshot !== "function") return null;
-    return offlineFormSnapshotApi.buildOfflineFormFieldSnapshot(element, {
-      document: getEnvDocument(env),
-      includeDisabledReadonly: !!(env && env.includeDisabledReadonly)
+    if (!element || typeof element !== "object") return null;
+    const doc = getEnvDocument(env);
+    const includeDisabledReadonly = !!(env && env.includeDisabledReadonly);
+    const cache = getOfflineFieldCache();
+    const cached = cache.get(element);
+    if (cached && cached.doc === doc && cached.includeDisabledReadonly === includeDisabledReadonly) return cached.field;
+    const field = offlineFormSnapshotApi.buildOfflineFormFieldSnapshot(element, {
+      document: doc,
+      includeDisabledReadonly: includeDisabledReadonly
     });
+    cache.set(element, { doc: doc, field: field, includeDisabledReadonly: includeDisabledReadonly });
+    return field;
   }
 
   function getLabelTexts(element) {
@@ -716,11 +739,6 @@
     return fieldMetaApi.getFieldIconName(fieldKey) || "id-card";
   }
 
-  function getSmartFillMenuFieldKeys(primaryFieldKey) {
-    void primaryFieldKey;
-    return [];
-  }
-
   if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.onChanged) {
     chrome.storage.onChanged.addListener(function (changes, areaName) {
       if (areaName !== "local" || !changes || !Object.prototype.hasOwnProperty.call(changes, STORAGE_KEY)) return;
@@ -739,7 +757,6 @@
     formatSmartFillButtonLabel,
     getFieldIconName,
     getFieldFingerprint,
-    getSmartFillMenuFieldKeys,
     getSupportedFieldKeys,
     inferFieldKeyForSmartFill,
     inferLocalFieldKeyForSmartFill,

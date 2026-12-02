@@ -203,7 +203,24 @@ function findTableHeaders(element: Element): string[] {
   }));
 }
 
-function buildFingerprintBase(field: Omit<OfflineFormFieldSnapshot, "fingerprint" | "contextText">): string {
+type FingerprintAttributes = Pick<OfflineFormFieldSnapshot, "ariaLabel" | "autocomplete" | "id" | "labels" | "name" | "placeholder" | "tag" | "type">;
+
+// 只读取指纹所需的属性和 label，避免为页面上每个输入框构建完整快照
+function readFingerprintAttributes(element: ElementWithLabels): FingerprintAttributes {
+  const tag = String(element.tagName || "").toLowerCase();
+  return {
+    ariaLabel: getAttribute(element, "aria-label"),
+    autocomplete: getAttribute(element, "autocomplete"),
+    id: getAttribute(element, "id"),
+    labels: getLabelTexts(element),
+    name: getAttribute(element, "name"),
+    placeholder: getAttribute(element, "placeholder"),
+    tag,
+    type: tag === "input" ? String(element.type || getAttribute(element, "type") || "text").toLowerCase() : ""
+  };
+}
+
+function buildFingerprintBase(field: FingerprintAttributes): string {
   return [
     "tag=" + normalizeFingerprintText(field.tag),
     "type=" + normalizeFingerprintText(field.type),
@@ -217,8 +234,8 @@ function buildFingerprintBase(field: Omit<OfflineFormFieldSnapshot, "fingerprint
 }
 
 function createFieldSnapshot(element: ElementWithLabels, doc?: Document | null): Omit<OfflineFormFieldSnapshot, "fingerprint"> {
-  const tag = String(element.tagName || "").toLowerCase();
-  const labels = getLabelTexts(element);
+  const attributes = readFingerprintAttributes(element);
+  const labels = attributes.labels;
   const labelledByTexts = uniqueTexts([
     ...getReferencedTexts(element, "aria-labelledby", doc),
     ...(labels.length ? [] : findNearestAncestorLabelTexts(element))
@@ -230,16 +247,6 @@ function createFieldSnapshot(element: ElementWithLabels, doc?: Document | null):
   const siblingTexts = getSiblingTexts(element);
   const tableHeaders = findTableHeaders(element);
   const nearbyText = getText(element.parentElement, MAX_CONTEXT_TEXT_LENGTH);
-  const attributes = {
-    ariaLabel: getAttribute(element, "aria-label"),
-    autocomplete: getAttribute(element, "autocomplete"),
-    id: getAttribute(element, "id"),
-    labels,
-    name: getAttribute(element, "name"),
-    placeholder: getAttribute(element, "placeholder"),
-    tag,
-    type: tag === "input" ? String(element.type || getAttribute(element, "type") || "text").toLowerCase() : ""
-  };
   return {
     ...attributes,
     contextText: uniqueTexts([
@@ -305,9 +312,9 @@ export function buildOfflineFormFieldSnapshot(element: Element, options: Offline
   let matchingIndex = 0;
   const candidates = Array.from(doc.querySelectorAll(CANDIDATE_SELECTOR)) as ElementWithLabels[];
   for (const item of candidates) {
+    // 先比较廉价的指纹基础串，命中后再做涉及布局计算的可见性判断
+    if (item !== candidate && buildFingerprintBase(readFingerprintAttributes(item)) !== fingerprintBase) continue;
     if (!isFillableCandidate(item, includeDisabledReadonly)) continue;
-    const itemField = createFieldSnapshot(item, doc);
-    if (buildFingerprintBase(itemField) !== fingerprintBase) continue;
     matchingIndex += 1;
     if (item === candidate) {
       return {
