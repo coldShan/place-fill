@@ -62,7 +62,7 @@ pnpm test          # 全部测试
 
 本地调试：在 `chrome://extensions` 加载 `extension/`。手动验证页面见 [mock-form/](mock-form/)，包含原生、Element UI 和 Element Plus 示例。
 
-主要目录：`extension/src/` 为 JavaScript 模块，`extension/src-ts/` 为 TypeScript 源码（数据管理页位于 `extension/src-ts/pages/data-manager/`，使用 Preact + TSX），`extension/generated/` 为构建产物，`tests/` 为自动化测试。修改 TypeScript 后需重新构建，不要手动编辑构建产物。
+主要目录：`extension/src/` 为 JavaScript 模块，`extension/src-ts/` 为 TypeScript 源码（数据管理页位于 `extension/src-ts/pages/data-manager/`，使用 Preact + TSX），`extension/generated/` 为构建产物，`tests/` 为自动化测试（面板与浮层的交互测试通过 happy-dom 挂载真实控制器，见 `tests/helpers/panel-harness.mjs`）。修改 TypeScript 后需重新构建，不要手动编辑构建产物。
 
 打包与发布：
 

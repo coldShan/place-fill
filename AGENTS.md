@@ -28,7 +28,7 @@
 - `scripts/build-extension.mjs`: Vite build driver for all `extension/generated/` outputs
 - `assets/`: README images and logo sources (not shipped)
 - `mock-form/`: local manual verification pages (`index.html`, `element-ui-demo.html`, `element-plus-demo.html`)
-- `tests/`: `*.test.mjs` (node:test) and `*.test.ts` (tsx) tests
+- `tests/`: `*.test.mjs` (node:test) and `*.test.ts` (tsx) tests; `tests/helpers/panel-harness.mjs` mounts the real panel and smart-fill controllers in happy-dom (dev dependency) for DOM behaviour tests
 - `releases/`: local release artifacts output directory
 - `nodata.png`: default PNG carrier prepended to each release zip to create `releases/place-fill.png`
 - `*.zip`: exported delivery artifacts, kept local and ignored by Git
@@ -201,6 +201,7 @@ The background worker owns system identification:
 ### Controller Dependency Injection
 
 - Controllers receive dependencies through an `options` object instead of direct imports to keep modules testable.
+- Test panel and smart-fill behaviour by clicking and reading the DOM through `tests/helpers/panel-harness.mjs` (`tests/panel-dom.test.mjs`, `tests/smartfill-dom.test.mjs`), not by matching source text with regular expressions. Keep source-regex tests for wiring or CSS that a DOM test cannot observe. Create events with the element's own window (`node.ownerDocument.defaultView`) and use the injected `document`, never the global one.
 
 ## Icon Workflow
 
