@@ -336,7 +336,7 @@
           return true;
         } catch (_) {}
       }
-      if (copyTextWithExecCommand(text, document)) {
+      if (copyTextWithExecCommand(text, doc)) {
         hideFallback();
         if (copyOptions.flashTone !== null) pulseFlash(copyOptions.flashTone || "copy");
         return true;

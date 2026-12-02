@@ -8,7 +8,6 @@ const orchestratorScript = readFileSync(join(here, "../extension/src/content-scr
 const panelScript = readFileSync(join(here, "../extension/src/content-script-panel.js"), "utf8");
 const panelStyles = readFileSync(join(here, "../extension/src/sidepanel.css"), "utf8");
 const themeStyles = readFileSync(join(here, "../extension/src/theme.css"), "utf8");
-const smartfillScript = readFileSync(join(here, "../extension/src/content-script-smartfill.js"), "utf8");
 const localAnnotationPermissionScript = readFileSync(join(here, "../extension/src/local-annotation-permission-page.js"), "utf8");
 const panelControllerPkg = await import("../extension/src/content-script-panel.js");
 const editableTargetPkg = await import("../extension/src/editable-target.js");
@@ -104,17 +103,6 @@ function createFavorite(id, fullName) {
   };
 }
 
-test("panel cards are whole-card copy targets with a single copied-state marker", () => {
-  assert.match(panelScript, /copiedFieldKey:\s*null/);
-  assert.match(panelScript, /data-role="copy-card"/);
-  assert.match(panelScript, /data-copied="/);
-  assert.match(panelScript, /ctdp-card-icon/);
-  assert.match(panelScript, /ctdp-card-body/);
-  assert.match(panelScript, /ctdp-card-text/);
-  assert.doesNotMatch(panelScript, /data-role="copy-field"/);
-  assert.doesNotMatch(panelScript, /ctdp-card-index/);
-});
-
 test("floating panel samples up to five common-data cards without mutating favorites", () => {
   const favorites = [
     createFavorite("a", "张一"),
@@ -207,106 +195,12 @@ test("bulk page actions reject password and credential-like controls", () => {
   assert.equal(isSensitiveFormControl({ type: "text", name: "companyName" }), false);
 });
 
-test("floating panel renders one generated card and up to five common-data style cards", () => {
-  assert.match(panelScript, /favoriteCardProfiles:\s*\[\]/);
-  assert.match(panelScript, /function refreshFavoriteCardProfiles\(\)/);
-  assert.match(panelScript, /function loadFavoriteProfiles\(\)/);
-  assert.match(panelScript, /renderProfileCard\(state\.profile,\s*0,\s*"generated",\s*"暂无随机数据"/);
-  assert.match(panelScript, /state\.favoriteCardProfiles\.forEach\(function \(profile,\s*index\)/);
-  assert.match(panelScript, /renderProfileCard\(profile,\s*index \+ 1,\s*index === 0 \? "favorite-a" : "favorite-b",\s*""\)/);
-  assert.match(panelScript, /sampleFavoriteProfiles\(state\.favoriteProfiles,\s*5\)/);
-  assert.doesNotMatch(panelScript, /暂无常用数据/);
-  assert.doesNotMatch(panelScript, /ctdp-bizcard-badge/);
-  assert.match(panelScript, /function regenerateProfile\(\) \{[\s\S]*?refreshFavoriteCardProfiles\(\);[\s\S]*?loadFavoriteProfiles\(\);[\s\S]*?\}/);
-  assert.match(panelScript, /if \(role === "regen"\) \{[\s\S]*?regenerateProfile\(\);/);
-});
-
-test("common-data cards keep light hover shadow instead of generated-card dark shadow", () => {
-  assert.match(panelScript, /const cardKind = card && card\.getAttribute\("data-card-kind"\);/);
-  assert.match(panelScript, /if \(cardKind !== "generated"\) \{[\s\S]*?0 8px 18px rgba\(31,41,55,0\.08\)[\s\S]*?return;/);
-  assert.match(panelScript, /sx \+ "px " \+ sy \+ "px 22px rgba\(15,23,42,0\.14\),"/);
-  assert.doesNotMatch(panelScript, /30px rgba\(0,0,0,0\.35\)/);
-});
-
-test("dock and smart-fill buttons use icon markup instead of visible text labels", () => {
-  assert.match(panelScript, /renderIconMarkup\(iconAssetsApi\.PRIMARY_LOGO_ICON/);
-  assert.match(smartfillScript, /data-role="smart-fill-trigger"/);
-  assert.match(smartfillScript, /data-role="smart-fill-add-favorite"/);
-  assert.match(smartfillScript, /renderIconMarkup\("star",\s*"ctdp-smartfill-favorite-icon",\s*label\)/);
-  assert.match(smartfillScript, /data-role="smart-fill-recommend-panel"/);
-  assert.match(smartfillScript, /data-role="smart-fill-recommend-item"/);
-  assert.doesNotMatch(smartfillScript, /data-role="smart-fill-recommend-trigger"/);
-  assert.doesNotMatch(smartfillScript, /data-role="smart-fill-item"/);
-  assert.doesNotMatch(smartfillScript, /ctdp-smartfill-item-label/);
-  assert.doesNotMatch(smartfillScript, /ctdp-smartfill-item-hint/);
-  assert.doesNotMatch(panelScript, /展开测试数据面板">测试数据<\/button>/);
-});
-
-test("dock hover menu exposes one-click fill, full export and full import shortcuts", () => {
-  assert.match(panelScript, /class="ctdp-dock-launcher"[\s\S]*?class="ctdp-dock-actions" aria-label="快捷操作"[\s\S]*?data-role="quick-auto-fill"[\s\S]*?data-role="quick-export"[\s\S]*?data-role="quick-import"/);
-  assert.match(panelScript, /role === "auto-fill" \|\| role === "quick-auto-fill"[\s\S]*?autoFillPage\(\)/);
-  assert.match(panelScript, /role === "quick-export"[\s\S]*?exportFullBackup\(\)/);
-  assert.match(panelScript, /role === "quick-import"[\s\S]*?importMode = "quick-full-backup"[\s\S]*?importInput\.click\(\)/);
-  assert.match(panelScript, /isQuickImport[\s\S]*?importFullBackupFile\(file\)/);
-  assert.match(panelStyles, /\.ctdp-dock-actions\s*\{[\s\S]*?display:\s*grid;[\s\S]*?gap:\s*7px;[\s\S]*?visibility:\s*hidden;/);
-  assert.match(panelStyles, /\.ctdp-dock-action\s*\{[\s\S]*?width:\s*40px;[\s\S]*?height:\s*40px;[\s\S]*?border-radius:\s*50%;/);
-  assert.match(panelStyles, /\.ctdp-dock-action\[data-role="quick-auto-fill"\]\s*\{[\s\S]*?background:\s*rgb\(var\(--place-fill-accent-rgb\)\);/);
-  assert.match(panelStyles, /\.ctdp-dock-launcher:hover \.ctdp-dock-actions,\s*\.ctdp-dock-launcher:focus-within \.ctdp-dock-actions\s*\{[\s\S]*?visibility:\s*visible;[\s\S]*?pointer-events:\s*auto;/);
-});
-
-test("panel toolbar emphasizes one-click fill and keeps utility actions secondary", () => {
-  assert.match(panelScript, /<header class="ctdp-toolbar">[\s\S]*?ctdp-toolbar-group-left[\s\S]*?data-role="open-settings"[\s\S]*?data-role="open-data-manager"[\s\S]*?ctdp-toolbar-group-right[\s\S]*?data-role="auto-fill"[\s\S]*?data-role="regen"[\s\S]*?data-role="copy-all"/);
-  assert.match(panelScript, /data-role="open-settings" aria-label="打开设置" title="打开设置"/);
-  assert.match(panelScript, /data-role="open-data-manager" aria-label="打开数据管理" title="打开数据管理"/);
-  assert.match(panelScript, /class="ctdp-btn ctdp-btn-action" type="button" data-role="auto-fill" aria-label="一键填充页面" title="一键填充页面"/);
-  assert.match(panelScript, /class="ctdp-action-label">一键填充/);
-  assert.match(panelScript, /class="ctdp-btn ctdp-btn-primary is-hidden" type="button" data-role="open-repository" aria-label="打开 GitHub 仓库" title="打开 GitHub 仓库"/);
-  assert.match(panelScript, /data-role="regen" aria-label="重新生成全部" title="重新生成全部"/);
-  assert.match(panelScript, /data-role="copy-all" aria-label="复制整组数据" title="复制整组数据"/);
-  assert.doesNotMatch(panelScript, /data-role="collapse" aria-label="收起面板" title="收起面板"/);
-  assert.doesNotMatch(panelScript, /ctdp-btn-text/);
-});
-
 test("blue action buttons and text use the shared brand blue", () => {
   assert.match(themeStyles, /--place-fill-accent-rgb:\s*43 127 216;/);
   assert.match(panelStyles, /\.ctdp-btn-action\s*\{[\s\S]*?background:\s*rgb\(var\(--place-fill-accent-rgb\)\);/);
   assert.match(panelStyles, /\.ctdp-switch-input:checked \+ \.ctdp-switch-track\s*\{[\s\S]*?background:\s*rgb\(var\(--place-fill-accent-rgb\)\);/);
   assert.match(panelStyles, /\.ctdp-dock-action\s*\{[\s\S]*?color:\s*#314566;/);
   assert.doesNotMatch(panelStyles, /rgba\(74,\s*111,\s*165,/);
-});
-
-test("single-card copy does not trigger panel-wide flash feedback", () => {
-  assert.match(panelScript, /copyText\(profile\[key\],\s*\{\s*flashTone:\s*null,\s*manualFlashTone:\s*null\s*\}\)/);
-  assert.match(panelScript, /copyText\(generators\.formatProfileForCopy\(state\.profile\)\)/);
-});
-
-test("single-card copy only syncs copied state instead of rerendering the full grid", () => {
-  assert.match(panelScript, /function syncCopiedCardState\(\)/);
-  assert.match(panelScript, /async function copyField\(key,\s*profileIndex\)\s*\{[\s\S]*?syncCopiedCardState\(\);[\s\S]*?\}/);
-});
-
-test("auto fill toggles a page aura overlay while filling targets", () => {
-  assert.match(panelScript, /class="ctdp-autofill-aura" data-role="autofill-aura"/);
-  assert.match(panelScript, /class="ctdp-autofill-status"/);
-  assert.match(panelScript, /data-role="autofill-status-text">填写中…/);
-  assert.match(panelScript, /function setAutoFillPageAuraState\(running\)/);
-  assert.match(panelScript, /root\.setAttribute\("data-autofill-running",\s*String\(running\)\)/);
-  assert.match(panelScript, /setAutoFillPageAuraState\(true\)[\s\S]*?try\s*\{/);
-  assert.match(panelScript, /finally\s*\{[\s\S]*?setAutoFillPageAuraState\(false\)/);
-});
-
-test("auto fill status strip has a stop button that ends a stuck fill", () => {
-  assert.match(panelScript, /data-role="autofill-status-text">填写中…<\/span>',\s*'\s*<button class="ctdp-autofill-stop" type="button" data-role="stop-auto-fill" aria-label="停止填充"/);
-  assert.match(panelScript, /role === "stop-auto-fill"[\s\S]*?stopAutoFill\(\)/);
-  assert.match(panelScript, /function stopAutoFill\(\)\s*\{[\s\S]*?autoFillAborted = true;[\s\S]*?resolveAutoFillStopped\(\)/);
-  assert.match(panelScript, /await untilAutoFillStopped\(elementFormControlApi\.fillElementControl\(/);
-  assert.match(panelStyles, /\.ctdp-autofill-stop\s*\{[^}]*pointer-events:\s*auto;/);
-});
-
-test("auto fill records the values it actually filled into generated history", () => {
-  assert.match(panelScript, /function recordGeneratedProfile\(profile\)\s*\{[\s\S]*?profile \|\| state\.profile/);
-  assert.match(panelScript, /filledProfile\[entry\.fieldKey\] = value;[\s\S]*?regenerateFieldValue\(entry\.fieldKey\)/);
-  assert.match(panelScript, /finally\s*\{[\s\S]*?if \(Object\.keys\(filledProfile\)\.length\) recordGeneratedProfile\(filledProfile\);/);
 });
 
 test("one-click fill collects only empty native controls without requiring semantic matches", () => {
@@ -614,186 +508,10 @@ test("one-click fill deduplicates Element component internals into one adapter t
   assert.deepEqual(targets, [elementEntry]);
 });
 
-test("dock reuses one text bubble and keeps backup reminders until dismissed", () => {
-  assert.match(panelScript, /data-role="dock-message"[^>]*hidden/);
-  assert.match(panelScript, /data-role="run-dock-message-action" aria-live="polite" disabled/);
-  assert.match(panelScript, /data-role="dismiss-dock-message" aria-label="关闭提醒"/);
-  assert.match(panelScript, /function showDockMessage\(message,\s*ensureVisible,\s*dismissible,\s*onDismiss,\s*onAction,\s*actionTitle\)/);
-  assert.match(panelScript, /showDockMessage\("填完啦！"\)/);
-  assert.match(panelScript, /if \(!snap\.visible\) panelState\.toggleCollapsed\(\)/);
-  assert.match(panelScript, /if \(!dismissible\) dockMessageTimer = win\.setTimeout\(hideDockMessage,\s*4000\)/);
-  assert.match(panelScript, /const actionTrigger = event\.target\.closest\('\[data-role="run-dock-message-action"\]'\)[\s\S]*?if \(actionTrigger && dockMessageAction\)[\s\S]*?Promise\.resolve\(\)\.then\(dockMessageAction\)[\s\S]*?const trigger = event\.target\.closest\("\[data-role\]"\)/);
-  assert.match(panelScript, /role === "dismiss-dock-message"[\s\S]*?const onDismiss = dockMessageDismiss;[\s\S]*?hideDockMessage\(\);[\s\S]*?if \(onDismiss\) onDismiss\(\)/);
-  assert.match(orchestratorScript, /type:\s*"read-backup-reminder-state"/);
-  assert.match(orchestratorScript, /showDockMessage\([\s\S]*?message \|\| "该备份数据啦！"[\s\S]*?panelController\.exportFullBackup\(\)\.then\(dismissBackupReminder\)/);
-  assert.match(panelScript, /function hideDismissibleDockMessage\(\)\s*\{[\s\S]*?if \(dockMessageDismiss\) hideDockMessage\(\)/);
-  assert.match(orchestratorScript, /message\.type === "hide-backup-reminder"[\s\S]*?panelController\.hideDismissibleDockMessage\(\)/);
-  assert.match(panelStyles, /\.ctdp-dock-message-action:not\(:disabled\)\s*\{[\s\S]*?cursor:\s*pointer;/);
-  assert.match(panelStyles, /\.ctdp-dock-message-action:focus-visible/);
-  assert.match(panelStyles, /\.ctdp-dock-message\s*\{[\s\S]*?right:\s*64px;/);
-  assert.match(panelStyles, /\.ctdp-dock-message-close\s*\{[\s\S]*?top:\s*-8px;[\s\S]*?left:\s*-8px;/);
-  assert.match(panelStyles, /\.ctdp-dock-message-close:focus-visible/);
-});
-
-test("collapsing hides the dock when the site or global floating icon setting is disabled", () => {
-  assert.match(panelScript, /function collapse\(\)\s*\{[\s\S]*?if \(shouldShowFloatingIcon\(\)\) panelState\.collapse\(\);[\s\S]*?else panelState\.hide\(\);[\s\S]*?updatePanelState\(\);[\s\S]*?\}/);
-});
-
-test("panel footer renders version info and update trigger while keeping fallback copy hidden by default", () => {
-  assert.doesNotMatch(panelScript, /ctdp-status-text/);
-  assert.doesNotMatch(panelScript, /ctdp-status-time/);
-  assert.doesNotMatch(panelScript, /data-role="status"/);
-  assert.doesNotMatch(panelScript, /data-role="status-time"/);
-  assert.doesNotMatch(panelScript, /<footer class="ctdp-footer">[\s\S]*?data-role="copy-all"/);
-  assert.match(panelScript, /<footer class="ctdp-footer" data-role="footer">/);
-  assert.match(panelScript, /data-role="panel-version"/);
-  assert.match(panelScript, /class="ctdp-footer-status is-hidden" data-role="version-status" data-tone="muted"/);
-  assert.match(panelScript, /class="ctdp-btn ctdp-footer-btn is-hidden" type="button" data-role="check-update" aria-label="检查更新" title="检查更新"/);
-  assert.doesNotMatch(panelScript, /data-role="footer" hidden/);
-});
-
-test("github button, check-update button and version-status are hidden by default and controlled by runtime probe", () => {
-  assert.match(panelScript, /class="[^"]*\bis-hidden\b[^"]*"[^>]*data-role="open-repository"/);
-  assert.match(panelScript, /class="[^"]*\bis-hidden\b[^"]*"[^>]*data-role="check-update"/);
-  assert.match(panelScript, /class="[^"]*\bis-hidden\b[^"]*"[^>]*data-role="version-status"/);
-  assert.doesNotMatch(panelScript, /navigator\.onLine/);
-  assert.doesNotMatch(panelScript, /addEventListener\("online"/);
-  assert.doesNotMatch(panelScript, /addEventListener\("offline"/);
-  assert.doesNotMatch(panelScript, /requestGithubControlsRefresh/);
-  assert.doesNotMatch(panelScript, /refreshGithubControls/);
-  assert.doesNotMatch(panelScript, /shouldRevealGithubControls/);
-  assert.match(panelScript, /async function checkForUpdates\(\)/);
-});
-
-test("panel footer adds a settings entry and the panel includes a dedicated settings view", () => {
-  assert.match(panelScript, /<header class="ctdp-toolbar"[\s\S]*?data-role="open-settings"/);
-  assert.doesNotMatch(panelScript, /<footer class="ctdp-footer"[\s\S]*?data-role="open-settings"/);
-  assert.match(panelScript, /data-role="settings-view"/);
-  assert.match(panelScript, /data-role="settings-back" aria-label="返回主面板" title="返回主面板"/);
-  assert.doesNotMatch(panelScript, /按类型展开设置，一次专注一组|ctdp-settings-subtitle/);
-  assert.match(panelScript, /data-role="site-feature-toggle"/);
-  assert.match(panelScript, /data-role="site-feature-status"/);
-  assert.match(panelScript, /data-role="floating-icon-toggle"/);
-  assert.match(panelScript, /显示悬浮图标/);
-  assert.match(panelScript, /开启后仅在已启用的站点自动显示/);
-  assert.match(panelScript, /data-role="floating-icon-size"/);
-  assert.match(panelScript, /<option value="large"[\s\S]*?>大号<\/option>[\s\S]*?<option value="medium"[\s\S]*?>中号<\/option>[\s\S]*?<option value="small"[\s\S]*?>小号<\/option>/);
-  assert.match(panelScript, /data-site-feature-enabled/);
-  assert.match(panelScript, /root\.setAttribute\("data-site-feature-enabled",\s*String\(state\.siteFeatureEnabled\)\)/);
-  assert.match(panelScript, /当前站点已启用智能识别和右键标注/);
-  assert.match(panelScript, /当前站点已停用智能识别和右键标注/);
-  assert.doesNotMatch(panelScript, /关闭后，当前站点不启用智能识别和右键标注，其余功能不受影响/);
-  assert.doesNotMatch(panelScript, /填充项选择|field-visibility|visibleFieldKeys/);
-  assert.doesNotMatch(panelScript, /导出标注数据|导入标注数据|脱敏导出/);
-  assert.match(panelScript, /renderSettingsActionMarkup\("export-full-backup"/);
-  assert.match(panelScript, /renderSettingsActionMarkup\("import-full-backup"/);
-  assert.match(panelScript, /data-role="import-file"/);
-});
-
-test("floating icon preference restores only on enabled sites and syncs across open tabs", () => {
-  assert.match(panelScript, /FLOATING_ICON_ENABLED_STORAGE_KEY\s*=\s*"ctdp\.floatingIconEnabled\.v1"/);
-  assert.match(panelScript, /floatingIconEnabled:\s*true/);
-  assert.match(panelScript, /return state\.floatingIconEnabled && state\.siteFeatureEnabled/);
-  assert.match(panelScript, /shouldShowFloatingIcon\(\) && !snap\.visible[\s\S]*?panelState\.showCollapsed\(\)/);
-  assert.match(panelScript, /!shouldShowFloatingIcon\(\) && snap\.collapsed[\s\S]*?panelState\.hide\(\)/);
-  assert.match(panelScript, /loadFloatingIconEnabled\(\)\.then\(loadSiteFeatureEnabled\)/);
-  assert.match(panelScript, /chrome\.storage\.onChanged\.addListener/);
-  assert.match(panelScript, /changes\[FLOATING_ICON_ENABLED_STORAGE_KEY\]\.newValue/);
-  assert.match(panelScript, /changes\[SITE_FEATURE_ENABLED_STORAGE_KEY\][\s\S]*?loadSiteFeatureEnabled\(\)/);
-  assert.match(panelScript, /if \(shouldShowFloatingIcon\(\)\) panelState\.collapse\(\);[\s\S]*?else panelState\.hide\(\)/);
-  assert.match(panelScript, /if \(ensureVisible && shouldShowFloatingIcon\(\)\)/);
-  assert.match(panelScript, /if \(panelState\.snapshot\(\)\.collapsed\) panelState\.expand\(\);[\s\S]*?else panelState\.toggleVisible\(\)/);
-});
-
-test("floating logo size defaults to medium and supports large medium and small", () => {
-  assert.match(panelScript, /FLOATING_ICON_SIZE_STORAGE_KEY\s*=\s*"ctdp\.floatingIconSize\.v1"/);
-  assert.match(panelScript, /floatingIconSize:\s*"medium"/);
-  assert.match(panelScript, /size === "large" \|\| size === "small" \? size : "medium"/);
-  assert.match(panelScript, /changes\[FLOATING_ICON_SIZE_STORAGE_KEY\]\.newValue/);
-  assert.match(panelStyles, /\.ctdp-dock-icon\s*\{[\s\S]*?width:\s*34px;[\s\S]*?height:\s*34px;/);
-  assert.match(panelStyles, /data-floating-icon-size="large"[\s\S]*?width:\s*42px;[\s\S]*?height:\s*42px;/);
-  assert.match(panelStyles, /data-floating-icon-size="small"[\s\S]*?width:\s*26px;[\s\S]*?height:\s*26px;/);
-});
-
-test("settings groups use an exclusive accordion with current-site settings open by default", () => {
-  assert.match(panelScript, /data-settings-section="' \+ key \+ '"'/);
-  assert.match(panelScript, /renderSettingsSectionMarkup\(\s*"site"[\s\S]*?true,\s*"site-feature-status"/);
-  assert.match(panelScript, /renderSettingsSectionMarkup\(\s*"experience"[\s\S]*?false,\s*"focus-style-note"/);
-  assert.match(panelScript, /renderSettingsSectionMarkup\(\s*"ai"[\s\S]*?false,\s*"ai-recognition-status"/);
-  assert.match(panelScript, /renderSettingsSectionMarkup\(\s*"data"[\s\S]*?false\s*\)/);
-  assert.match(panelScript, /renderSettingsSectionMarkup\(\s*"site"[\s\S]*?renderSettingsSectionMarkup\(\s*"data"[\s\S]*?renderSettingsSectionMarkup\(\s*"experience"[\s\S]*?renderSettingsSectionMarkup\(\s*"ai"/);
-  assert.match(panelScript, /function setupSettingsAccordion\(\)/);
-
+test("settings accordion keeps only the toggled group open", () => {
   const sections = [{ open: true }, { open: true }, { open: false }];
   closeOtherSettingsSections(sections, sections[1]);
   assert.deepEqual(sections.map(function (section) { return section.open; }), [false, true, false]);
-});
-
-test("AI switch is off by default and only reveals its configuration while enabled", () => {
-  assert.match(panelScript, /aiRecognitionConfig:\s*\{[\s\S]*?enabled:\s*false/);
-  assert.match(panelScript, /data-role="ai-recognition-config"' \+ \(config\.enabled \? "" : " hidden"\)/);
-  assert.match(panelScript, /aiRecognitionConfigPanel\.hidden = !state\.aiRecognitionConfig\.enabled/);
-  assert.match(panelScript, /role="ai-recognition-toggle"/);
-  assert.match(panelScript, /toggleAiRecognitionEnabled\(aiRecognitionTrigger\.checked\)/);
-});
-
-test("data settings keep backup and restore visible while nesting annotation tools", () => {
-  assert.match(panelScript, /自动备份全部数据到本地/);
-  assert.match(panelScript, /Chrome 122 以下请使用手动备份与恢复/);
-  assert.match(panelScript, /state\.localAnnotationFileSupported \? "" : " disabled"/);
-  assert.match(panelScript, /data-role="local-annotation-file-toggle"/);
-  assert.match(panelScript, /open-local-annotation-permission/);
-  assert.match(panelScript, /enable-local-annotation-file/);
-  assert.match(panelScript, /已恢复本地全量数据自动备份/);
-  assert.match(panelScript, /reauthorize-local-annotation-file/);
-  assert.match(panelScript, /恢复目录权限/);
-  assert.match(panelScript, /目录权限需要重新确认/);
-  assert.match(panelScript, /data-role="change-local-annotation-file-directory"' \+ \(canChangeLocalAnnotationFileDirectory\(\) \? "" : " hidden"\) \+ '>更换目录<\/button>/);
-  assert.match(panelScript, /localAnnotationFileChangeDirectoryButton\.hidden = !canChangeLocalAnnotationFileDirectory\(\)/);
-  assert.match(panelScript, /type: "open-local-annotation-permission", mode: "change"/);
-  assert.match(localAnnotationPermissionScript, /get\("mode"\) === "change"/);
-  assert.match(localAnnotationPermissionScript, /api\.changeDirectory\(directoryHandle, undefined, preserveExisting\)/);
-  assert.match(localAnnotationPermissionScript, /自动备份继续使用原目录/);
-  assert.match(panelScript, /本地目录不可用，已关闭全量数据自动备份/);
-  assert.match(localAnnotationPermissionScript, /id: "place-fill-user-data"/);
-  assert.match(localAnnotationPermissionScript, /isPersistentDirectoryPermissionSupported\(\)/);
-  assert.match(localAnnotationPermissionScript, /mode: "readwrite"/);
-  assert.match(localAnnotationPermissionScript, /startIn: "documents"/);
-  assert.match(localAnnotationPermissionScript, /queryPermission\(\{ mode: "readwrite" \}\) === "prompt"/);
-  assert.match(localAnnotationPermissionScript, /window\.confirm/);
-  assert.match(localAnnotationPermissionScript, /取消：保留并恢复已有本地备份/);
-  assert.match(orchestratorScript, /prepare-local-annotation-file/);
-  assert.match(orchestratorScript, /本地数据目录需要重新授权/);
-  assert.match(orchestratorScript, /showLocalAnnotationPermissionReminder/);
-  assert.match(orchestratorScript, /open-local-annotation-permission/);
-  assert.match(readFileSync(join(here, "..\/extension\/src\/smart-fill.js"), "utf8"), /sync-local-annotation-file/);
-  assert.match(panelScript, /renderSettingsActionMarkup\("export-full-backup"[\s\S]*?renderSettingsActionMarkup\("import-full-backup"/);
-  assert.doesNotMatch(panelScript, /export-overrides|import-overrides|export-sanitized-overrides/);
-});
-
-test("settings view supports full data backup and restore", () => {
-  // 读写细节在 storage-mirror.js（见 storage-mirror.test.mjs），面板只负责下载与恢复后的刷新
-  assert.match(panelScript, /userDataBackupApi\.readFullBackupPayload\(\)/);
-  assert.match(panelScript, /userDataBackupApi\.applyFullBackupPayload\(payload/);
-  assert.match(panelScript, /function exportFullBackup\(\)/);
-  assert.match(panelScript, /function importFullBackupFile\(file\)/);
-  assert.match(panelScript, /place-fill-full-backup\.json/);
-});
-
-test("panel renders and copies every supported field category", () => {
-  assert.match(panelScript, /const visBodyKeys = fieldKeys\.filter/);
-  assert.match(panelScript, /HIDDEN_BIZCARD_FIELD_KEYS\s*=\s*\["account"\]/);
-  assert.match(panelScript, /formatProfileForCopy\(state\.profile\)/);
-  assert.doesNotMatch(panelScript, /visibleFieldKeys|fieldVisibilityApi/);
-});
-
-test("manual copy fallback uses accurate failure wording instead of browser support wording", () => {
-  assert.match(panelScript, /自动复制失败时，按 <strong>Ctrl\/Cmd \+ C<\/strong> 手动复制/);
-  assert.doesNotMatch(panelScript, /自动复制被阻止时/);
-});
-
-test("panel copy falls back to execCommand before showing the manual copy box", () => {
-  assert.match(panelScript, /catch \(_\) \{\}\s*\}\s*if \(copyTextWithExecCommand\(text, document\)\) \{\s*hideFallback\(\);/);
 });
 
 test("execCommand copy fallback copies via a temporary textarea and restores focus", () => {
@@ -843,82 +561,6 @@ test("execCommand copy fallback copies via a temporary textarea and restores foc
   assert.equal(throwingDoc.appended.length, 0);
 
   assert.equal(copyTextWithExecCommand("张三", null), false);
-});
-
-test("smart fill menu supports right-click manual annotation and regenerates only the used field", () => {
-  assert.match(panelScript, /ChromeTestDataDataRecords/);
-  assert.match(panelScript, /recordGeneratedProfile/);
-  assert.match(panelScript, /function regenerateFieldValue\(fieldKey\)/);
-  assert.match(panelScript, /siteFeatureEnabled:\s*siteFeatureToggleApi\.getDefaultSiteFeatureEnabled\(\)/);
-  assert.match(panelScript, /readSiteFeatureEnabled\(\{ scope: getCurrentScopeKey\(\) \}\)/);
-  assert.match(panelScript, /scopeClient\.setSiteFeatureEnabled/);
-  assert.match(smartfillScript, /function renderSmartFillMenuMarkup\(primaryFieldKey\)/);
-  assert.match(smartfillScript, /function resolveFocusTargetSurfaceColor\(target\)/);
-  assert.match(smartfillScript, /--ctdp-smartfocus-surface/);
-  assert.match(smartfillScript, /const FOCUS_RING_FADE_OUT_MS = 120/);
-  assert.match(smartfillScript, /function scheduleFocusTargetMarkerClear\(target\)/);
-  assert.match(smartfillScript, /target\.setAttribute\("data-ctdp-smartfocus-visible", "true"\)/);
-  assert.match(smartfillScript, /target\.removeAttribute\("data-ctdp-smartfocus-visible"\)/);
-  assert.match(smartfillScript, /const isEnabled = typeof opts\.isEnabled === "function"/);
-  assert.match(smartfillScript, /if \(!isEnabled\(\)\) \{\s*hideSmartButton\(\);\s*return;\s*\}/);
-  assert.match(smartfillScript, /fillCurrentTarget\(fieldKey\)[\s\S]*?onFieldFilled\(fieldKey\)/);
-  assert.match(smartfillScript, /function fillTarget\(target,\s*fieldKey\)/);
-  assert.match(smartfillScript, /function renderAddFavoriteTriggerMarkup\(\)/);
-  assert.match(smartfillScript, /data-role="smart-fill-add-favorite"/);
-  assert.match(smartfillScript, /const noteAttributes = item\.noteText/);
-  assert.match(smartfillScript, /data-note="' \+ escapeHtml\(item\.noteText\) \+ '"/);
-  assert.match(smartfillScript, /data-recommend-note-popover/);
-  assert.doesNotMatch(smartfillScript, /title="' \+ escapeHtml\(item\.noteText\) \+ '"/);
-  assert.match(smartfillScript, /Promise\.resolve\(onAddCurrentPageToFavorites\(\)\)/);
-  assert.doesNotMatch(smartfillScript, /currentFavoriteId|favoriteByTarget|getCurrentPageFavorite|onRemoveFavorite/);
-  assert.match(panelScript, /showDockMessage\("数据重复，已收藏", true\)/);
-  assert.match(panelScript, /showDockMessage\("收藏成功", true\)/);
-  assert.match(smartfillScript, /function buildRecommendationItems\(fieldKey,\s*favoriteProfiles\)/);
-  assert.match(smartfillScript, /function refreshRecommendationItems\(target,\s*fieldKey\)/);
-  assert.match(smartfillScript, /if \(showRecommendations !== false\) refreshRecommendationItems\(target,\s*fieldKey\);/);
-  assert.doesNotMatch(smartfillScript, /smart-fill-recommend-trigger/);
-  assert.match(smartfillScript, /if \(!fieldKey \|\| !smartFillApi\.getSupportedFieldKeys\(\)\.includes\(fieldKey\)\)/);
-  assert.match(smartfillScript, /if \(role === "smart-fill-trigger"\) \{[\s\S]*?fillCurrentTarget\(activeSmartFieldKey\)/);
-  assert.doesNotMatch(smartfillScript, /if \(role === "smart-fill-item"\)/);
-  assert.doesNotMatch(smartfillScript, /已填充推荐数据/);
-  assert.doesNotMatch(smartfillScript, /data-role="smart-fill-status"/);
-  assert.doesNotMatch(smartfillScript, /function showStatusMessage\(/);
-  assert.doesNotMatch(smartfillScript, /setSmartButtonExpanded|data-expanded|addEventListener\("mouseenter"|addEventListener\("mouseleave"/);
-  assert.match(orchestratorScript, /document\.addEventListener\(\s*"contextmenu"/);
-  assert.match(orchestratorScript, /sync-site-feature-context-menu/);
-  assert.match(orchestratorScript, /onAddCurrentPageToFavorites:\s*panelController\.addCurrentPageToFavorites/);
-  assert.match(orchestratorScript, /listRecommendedProfiles:/);
-  assert.match(orchestratorScript, /getCurrentScope:\s*scopeClient\.getScope,/);
-  assert.match(orchestratorScript, /message\.type === "apply-smart-fill-override"/);
-  assert.match(orchestratorScript, /message\.type === "suppress-smart-fill-recognition"/);
-  assert.match(orchestratorScript, /message\.type === "clear-smart-fill-override"/);
-  assert.match(orchestratorScript, /message\.type === "add-current-page-to-favorites"/);
-  assert.match(orchestratorScript, /panelController\.addCurrentPageToFavorites\(\)/);
-  assert.match(orchestratorScript, /onSiteFeatureEnabledChanged/);
-  assert.match(orchestratorScript, /isEnabled:\s*panelController\.isSiteFeatureEnabled/);
-  assert.match(orchestratorScript, /setManualFieldOverride/);
-  assert.match(orchestratorScript, /smartFillApi\.MANUAL_FIELD_OVERRIDE_NONE/);
-  assert.match(orchestratorScript, /smartFillController\.fillTarget\(target,\s*message\.fieldKey\)/);
-  assert.match(orchestratorScript, /clearManualFieldOverride/);
-  assert.match(orchestratorScript, /syncTarget/);
-  assert.doesNotMatch(smartfillScript, /focusRing\.className\s*=\s*"ctdp-smartfocus"/);
-  assert.doesNotMatch(smartfillScript, /function setFocusRingPosition/);
-  assert.doesNotMatch(smartfillScript, /function showFocusRing/);
-  assert.doesNotMatch(smartfillScript, /let smartCollapseTimer = null/);
-  assert.doesNotMatch(smartfillScript, /function scheduleSmartButtonCollapse\(\)/);
-  assert.doesNotMatch(smartfillScript, /function cancelSmartButtonCollapse\(\)/);
-});
-
-test("content script is reduced to orchestration across dedicated controllers", () => {
-  assert.match(orchestratorScript, /createContentScriptPanelController/);
-  assert.match(orchestratorScript, /createContentScriptSmartFillController/);
-  assert.match(orchestratorScript, /panelController\.mount\(\)/);
-  assert.match(orchestratorScript, /smartFillController\.mount\(\)/);
-  assert.match(orchestratorScript, /panelController\.toggleVisible\(\)/);
-  assert.match(orchestratorScript, /document\.addEventListener\(\s*"focusin",[\s\S]*?panelController\.handleDocumentFocusIn\(event\.target\)/);
-  assert.match(orchestratorScript, /document\.addEventListener\(\s*"pointerdown",[\s\S]*?panelController\.handleDocumentPointerDown\(event\.target\);[\s\S]*?smartFillController\.handleDocumentPointerDown\(event\.target\)/);
-  assert.match(smartfillScript, /function handleDocumentPointerDown\(target\)[\s\S]*?if \(!smartButton \|\| smartButton\.hidden \|\| isInteractionTarget\(target\)\) return;[\s\S]*?if \(editableTarget === activeSmartTarget\) return;[\s\S]*?hideSmartButton\(\);[\s\S]*?focusedTarget\.blur\(\)/);
-  assert.match(orchestratorScript, /smartFillController\.resolveManualOverrideTarget\(\)/);
 });
 
 test("clear user data requires confirmation, clears only annotations and handles failure", async () => {
@@ -1052,4 +694,53 @@ test("the panel reads the site toggle under the scope client's current scope", a
   // Unmounted panels (iframes) keep reloadScope a no-op.
   assert.equal(typeof controller.reloadScope, "function");
   await controller.reloadScope();
+});
+
+// 面板与浮层的交互见 panel-dom.test.mjs / smartfill-dom.test.mjs；
+// content-script.js 只做装配，没有 DOM 行为测试，这里守住它与各控制器之间的接线
+test("content script wires panel, smart fill, reminders and annotation messages together", () => {
+  assert.match(orchestratorScript, /createContentScriptPanelController/);
+  assert.match(orchestratorScript, /createContentScriptSmartFillController/);
+  assert.match(orchestratorScript, /panelController\.mount\(\)/);
+  assert.match(orchestratorScript, /smartFillController\.mount\(\)/);
+  assert.match(orchestratorScript, /panelController\.toggleVisible\(\)/);
+  assert.match(orchestratorScript, /document\.addEventListener\(\s*"focusin",[\s\S]*?panelController\.handleDocumentFocusIn\(event\.target\)/);
+  assert.match(orchestratorScript, /document\.addEventListener\(\s*"pointerdown",[\s\S]*?panelController\.handleDocumentPointerDown\(event\.target\);[\s\S]*?smartFillController\.handleDocumentPointerDown\(event\.target\)/);
+  assert.match(orchestratorScript, /smartFillController\.resolveManualOverrideTarget\(\)/);
+  assert.match(orchestratorScript, /document\.addEventListener\(\s*"contextmenu"/);
+  assert.match(orchestratorScript, /sync-site-feature-context-menu/);
+  assert.match(orchestratorScript, /onAddCurrentPageToFavorites:\s*panelController\.addCurrentPageToFavorites/);
+  assert.match(orchestratorScript, /listRecommendedProfiles:/);
+  assert.match(orchestratorScript, /getCurrentScope:\s*scopeClient\.getScope,/);
+  assert.match(orchestratorScript, /isEnabled:\s*panelController\.isSiteFeatureEnabled/);
+  assert.match(orchestratorScript, /onSiteFeatureEnabledChanged/);
+  assert.match(orchestratorScript, /message\.type === "apply-smart-fill-override"[\s\S]*?smartFillController\.fillTarget\(target,\s*message\.fieldKey\)/);
+  assert.match(orchestratorScript, /message\.type === "suppress-smart-fill-recognition"[\s\S]*?smartFillApi\.MANUAL_FIELD_OVERRIDE_NONE/);
+  assert.match(orchestratorScript, /message\.type === "clear-smart-fill-override"[\s\S]*?clearManualFieldOverride/);
+  assert.match(orchestratorScript, /message\.type === "add-current-page-to-favorites"[\s\S]*?panelController\.addCurrentPageToFavorites\(\)/);
+  assert.match(orchestratorScript, /type:\s*"read-backup-reminder-state"/);
+  assert.match(orchestratorScript, /message \|\| "该备份数据啦！"[\s\S]*?panelController\.exportFullBackup\(\)\.then\(dismissBackupReminder\)/);
+  assert.match(orchestratorScript, /message\.type === "hide-backup-reminder"[\s\S]*?panelController\.hideDismissibleDockMessage\(\)/);
+  assert.match(orchestratorScript, /prepare-local-annotation-file/);
+  assert.match(orchestratorScript, /showLocalAnnotationPermissionReminder\(\)/);
+  assert.match(orchestratorScript, /本地数据目录需要重新授权/);
+});
+
+test("local backup permission page keeps the previous folder when changing directories", () => {
+  assert.match(localAnnotationPermissionScript, /get\("mode"\) === "change"/);
+  assert.match(localAnnotationPermissionScript, /api\.changeDirectory\(directoryHandle, undefined, preserveExisting\)/);
+  assert.match(localAnnotationPermissionScript, /自动备份继续使用原目录/);
+  assert.match(localAnnotationPermissionScript, /isPersistentDirectoryPermissionSupported\(\)/);
+  assert.match(localAnnotationPermissionScript, /mode: "readwrite"/);
+  assert.match(localAnnotationPermissionScript, /取消：保留并恢复已有本地备份/);
+});
+
+// DOM 测试不计算样式，这几条 CSS 直接决定交互是否可用
+test("panel styles keep hover-revealed shortcuts and the stop button clickable", () => {
+  assert.match(panelStyles, /\.ctdp-dock-launcher:hover \.ctdp-dock-actions,\s*\.ctdp-dock-launcher:focus-within \.ctdp-dock-actions\s*\{[^}]*visibility:\s*visible;[^}]*pointer-events:\s*auto;/);
+  assert.match(panelStyles, /\.ctdp-autofill-stop\s*\{[^}]*pointer-events:\s*auto;/);
+  assert.match(panelStyles, /\.ctdp-dock-message-action:focus-visible/);
+  assert.match(panelStyles, /\.ctdp-dock-message-close:focus-visible/);
+  assert.match(panelStyles, /\[data-floating-icon-size="large"\]/);
+  assert.match(panelStyles, /\[data-floating-icon-size="small"\]/);
 });
