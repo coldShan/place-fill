@@ -92,7 +92,7 @@ pnpm release:verify --carrier /tmp/place-fill-update.png
 
 ## Architecture
 
-- Content scripts are loaded sequentially by Chrome from `extension/manifest.json`.
+- Chrome injects the content-script bootstrap from `extension/manifest.json`; the rest of the content-script runtime is loaded on demand (see Content Script Load Order).
 - Plain-JS modules under `extension/src/` use IIFE wrappers; shared modules expose `ChromeTestData*` globals for browser use and CommonJS exports for Node.js tests.
 - TypeScript is bundled by `scripts/build-extension.mjs` (Vite library mode) into `extension/generated/`, targeting `chrome109` without minification or source maps. The build clears `extension/generated/` first.
 - The data manager page is written in Preact TSX (`jsxImportSource: "preact"` in both the Vite build and `tsconfig.json`). `preact` is the only runtime dependency and is bundled into `generated/data-manager.js`; the IIFE bridges stay framework-free.
@@ -116,25 +116,33 @@ pnpm release:verify --carrier /tmp/place-fill-update.png
 
 ### Content Script Load Order
 
+Chrome injects only a small bootstrap into every frame (`manifest.json` `content_scripts`):
+
+1. `generated/system-scope-api.js`: scope keys, system identification, registry and legacy migration helpers
+2. `site-feature-toggle.js`: per-system smart-fill toggle
+3. `content-script-scope.js`: page scope resolution (sessionStorage `ctdp.system` marker, title watching, background queries and pushes)
+4. `content-script-bootstrap.js`: resolves the scope, reads the toggle, and loads the full runtime on demand
+
+`content-script-bootstrap.js` loads the runtime with `import(chrome.runtime.getURL(path))`, one script at a time in the order of its `RUNTIME_SCRIPTS` list, when the current scope is enabled (at start, after a scope change, or when `ctdp.siteFeatureEnabled.v1` changes) or when a UI message arrives (`toggle-test-data-panel`, `add-current-page-to-favorites`, annotation menu messages). Those messages are queued and replayed once `content-script.js` calls `attachRuntime`. Before the runtime loads, the bootstrap also syncs the context menu on right-click. Every runtime script must stay listed in the `web_accessible_resources` entry next to `src/sidepanel.css` (`tests/manifest.test.mjs` checks this). Runtime scripts run as dynamically imported modules, so they must expose globals through `globalThis` (the IIFE pattern above), never through top-level `var`.
+
+`RUNTIME_SCRIPTS` order:
+
 1. `field-meta.js`: field definitions
-2. `generated/system-scope-api.js`: scope keys, system identification, registry and legacy migration helpers
-3. `site-feature-toggle.js`: per-system smart-fill toggle
-4. `ai-recognition.js`: AI recognition configuration and request helpers
-5. `generators.js`: test data generators
-6. `panel-state.js`: panel expand/collapse state
-7. `editable-target.js`: editable target detection
-8. `element-form-control.js`: Element UI and Element Plus form adapters
-9. `icon-assets.js`: icon path mapping
-10. `generated/offline-form-snapshot-api.js`: shared offline snapshot helpers
-11. `smart-fill.js`: field recognition and manual annotation storage
-12. `ai-form-snapshot.js`: sanitized form snapshot orchestration
-13. `storage-mirror.js`: shared full-backup data shape and IndexedDB mirror helpers
-14. `generated/data-records-api.js`: shared data-record helpers
-15. `content-script-scope.js`: page scope resolution (sessionStorage `ctdp.system` marker, title watching, background queries and pushes)
-16. `shadow-mount.js`: closed Shadow DOM hosts (`<ctdp-host>`) for the panel and floating UI
-17. `content-script-panel.js`: side panel controller
-18. `content-script-smartfill.js`: floating fill UI near inputs
-19. `content-script.js`: top-level orchestrator
+2. `ai-recognition.js`: AI recognition configuration and request helpers
+3. `generators.js`: test data generators
+4. `panel-state.js`: panel expand/collapse state
+5. `editable-target.js`: editable target detection
+6. `element-form-control.js`: Element UI and Element Plus form adapters
+7. `icon-assets.js`: icon path mapping
+8. `generated/offline-form-snapshot-api.js`: shared offline snapshot helpers
+9. `smart-fill.js`: field recognition and manual annotation storage
+10. `ai-form-snapshot.js`: sanitized form snapshot orchestration
+11. `storage-mirror.js`: shared full-backup data shape and IndexedDB mirror helpers
+12. `generated/data-records-api.js`: shared data-record helpers
+13. `shadow-mount.js`: closed Shadow DOM hosts (`<ctdp-host>`) for the panel and floating UI
+14. `content-script-panel.js`: side panel controller
+15. `content-script-smartfill.js`: floating fill UI near inputs
+16. `content-script.js`: top-level orchestrator (reuses the bootstrap's scope client through `ChromeTestDataContentBootstrapContext`)
 
 ### Background Worker Load Order
 

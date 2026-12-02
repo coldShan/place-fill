@@ -43,7 +43,11 @@
   let lastAiRecognitionSignature = "";
   let localAnnotationPermissionRequired = false;
 
+  // 由 content-script-bootstrap.js 按需加载时复用它已启动的范围解析和消息通道
+  const bootstrap = globalThis.ChromeTestDataContentBootstrapContext || null;
+
   function sendRuntimeMessage(message) {
+    if (bootstrap) return bootstrap.sendRuntimeMessage(message);
     return new Promise(function (resolve) {
       if (!runtimeApi || typeof runtimeApi.sendMessage !== "function") {
         resolve({});
@@ -57,13 +61,15 @@
   }
 
   // Every scoped read (toggle, favorites, annotations) follows the page's system scope.
-  const scopeClient = contentScriptScopeApi.createScopeClient({
-    document,
-    isTopFrame: canRenderPanel,
-    sendRuntimeMessage,
-    systemScopeApi,
-    window
-  });
+  const scopeClient = bootstrap && bootstrap.scopeClient
+    ? bootstrap.scopeClient
+    : contentScriptScopeApi.createScopeClient({
+      document,
+      isTopFrame: canRenderPanel,
+      sendRuntimeMessage,
+      systemScopeApi,
+      window
+    });
   if (typeof smartFillApi.setScopeResolver === "function") smartFillApi.setScopeResolver(scopeClient.getScope);
 
   function readSiteFeatureEnabled() {
@@ -341,49 +347,53 @@
       smartFillController.refreshPosition();
     });
 
-    chrome.runtime.onMessage.addListener(function (message) {
-      if (!message) return;
-      if (message.type === "toggle-test-data-panel") {
-        panelController.toggleVisible();
-        return;
-      }
-      if (message.type === "show-backup-reminder") {
-        showBackupReminder(message.message);
-        return;
-      }
-      if (message.type === "hide-backup-reminder") {
-        panelController.hideDismissibleDockMessage();
-        return;
-      }
-      if (message.type === "add-current-page-to-favorites") {
-        panelController.addCurrentPageToFavorites();
-        return;
-      }
-      if (message.type === "apply-smart-fill-override") {
-        const target = smartFillController.resolveManualOverrideTarget();
-        if (!target) return;
-        Promise.resolve(smartFillApi.setManualFieldOverride(target, message.fieldKey)).then(function (ok) {
-          if (ok === false) return;
-          smartFillController.fillTarget(target, message.fieldKey);
-        });
-        return;
-      }
-      if (message.type === "suppress-smart-fill-recognition") {
-        const target = smartFillController.resolveManualOverrideTarget();
-        if (!target) return;
-        Promise.resolve(smartFillApi.setManualFieldOverride(target, smartFillApi.MANUAL_FIELD_OVERRIDE_NONE)).then(function (ok) {
-          if (ok !== false) smartFillController.syncTarget(target);
-        });
-        return;
-      }
-      if (message.type === "clear-smart-fill-override") {
-        const target = smartFillController.resolveManualOverrideTarget();
-        if (!target) return;
-        Promise.resolve(smartFillApi.clearManualFieldOverride(target)).then(function () {
-          smartFillController.syncTarget(target);
-        });
-      }
-    });
+    chrome.runtime.onMessage.addListener(handleRuntimeMessage);
+    // 触发按需加载的消息（如点击扩展图标）在加载期间排队，这里补发
+    if (bootstrap) bootstrap.attachRuntime(handleRuntimeMessage);
+  }
+
+  function handleRuntimeMessage(message) {
+    if (!message) return;
+    if (message.type === "toggle-test-data-panel") {
+      panelController.toggleVisible();
+      return;
+    }
+    if (message.type === "show-backup-reminder") {
+      showBackupReminder(message.message);
+      return;
+    }
+    if (message.type === "hide-backup-reminder") {
+      panelController.hideDismissibleDockMessage();
+      return;
+    }
+    if (message.type === "add-current-page-to-favorites") {
+      panelController.addCurrentPageToFavorites();
+      return;
+    }
+    if (message.type === "apply-smart-fill-override") {
+      const target = smartFillController.resolveManualOverrideTarget();
+      if (!target) return;
+      Promise.resolve(smartFillApi.setManualFieldOverride(target, message.fieldKey)).then(function (ok) {
+        if (ok === false) return;
+        smartFillController.fillTarget(target, message.fieldKey);
+      });
+      return;
+    }
+    if (message.type === "suppress-smart-fill-recognition") {
+      const target = smartFillController.resolveManualOverrideTarget();
+      if (!target) return;
+      Promise.resolve(smartFillApi.setManualFieldOverride(target, smartFillApi.MANUAL_FIELD_OVERRIDE_NONE)).then(function (ok) {
+        if (ok !== false) smartFillController.syncTarget(target);
+      });
+      return;
+    }
+    if (message.type === "clear-smart-fill-override") {
+      const target = smartFillController.resolveManualOverrideTarget();
+      if (!target) return;
+      Promise.resolve(smartFillApi.clearManualFieldOverride(target)).then(function () {
+        smartFillController.syncTarget(target);
+      });
+    }
   }
 
   function loadAnnotationsAndStart() {

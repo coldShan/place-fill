@@ -4,7 +4,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
+import { createRequire } from "node:module";
+
 const here = dirname(fileURLToPath(import.meta.url));
+const bootstrapApi = createRequire(import.meta.url)("../extension/src/content-script-bootstrap.js");
 const manifest = JSON.parse(readFileSync(join(here, "../extension/manifest.json"), "utf8"));
 
 test("manifest uses place-fill as the extension name and action title", () => {
@@ -23,26 +26,12 @@ test("manifest enables all-sites editable injection with context menu permission
   assert.equal(Array.isArray(manifest.content_scripts), true);
   assert.equal(manifest.content_scripts[0].matches.includes("<all_urls>"), true);
   assert.equal(manifest.content_scripts[0].all_frames, true);
+  // 常驻页面的只有范围解析和开关读取，完整运行时由 bootstrap 按需加载
   assert.deepEqual(manifest.content_scripts[0].js, [
-    "src/field-meta.js",
     "generated/system-scope-api.js",
     "src/site-feature-toggle.js",
-    "src/ai-recognition.js",
-    "src/generators.js",
-    "src/panel-state.js",
-    "src/editable-target.js",
-    "src/element-form-control.js",
-    "src/icon-assets.js",
-    "generated/offline-form-snapshot-api.js",
-    "src/smart-fill.js",
-    "src/ai-form-snapshot.js",
-    "src/storage-mirror.js",
-    "generated/data-records-api.js",
     "src/content-script-scope.js",
-    "src/shadow-mount.js",
-    "src/content-script-panel.js",
-    "src/content-script-smartfill.js",
-    "src/content-script.js"
+    "src/content-script-bootstrap.js"
   ]);
   // 面板样式在 Shadow DOM 内加载，全局只注入页面输入框的聚焦高亮
   assert.deepEqual(manifest.content_scripts[0].css, ["src/page-focus.css"]);
@@ -77,8 +66,18 @@ test("manifest exposes lucide svg assets and app logo png assets to injected pag
       matches: ["<all_urls>"]
     },
     {
-      resources: ["src/sidepanel.css"],
+      resources: ["src/sidepanel.css", ...bootstrapApi.RUNTIME_SCRIPTS],
       matches: ["<all_urls>"]
     }
   ]);
+});
+
+test("manifest lazy runtime scripts exist and keep the orchestrator last", () => {
+  const scripts = bootstrapApi.RUNTIME_SCRIPTS;
+  assert.equal(scripts[scripts.length - 1], "src/content-script.js");
+  assert.equal(new Set(scripts).size, scripts.length);
+  for (const file of [...manifest.content_scripts[0].js, ...scripts]) {
+    assert.equal(existsSync(join(here, "..", "extension", file)), true, file);
+  }
+  for (const file of manifest.content_scripts[0].js) assert.equal(scripts.includes(file), false, file);
 });
