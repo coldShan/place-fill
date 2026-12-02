@@ -405,6 +405,8 @@
     let dockMessageDismiss = null;
     let autoFillAborted = false;
     let autoFillRunning = false;
+    let autoFillStopped = null;
+    let resolveAutoFillStopped = null;
     let dockDragJustEnded = false;
 
     const FOCUS_STYLE_STORAGE_KEY = "ctdp.focusStyle.v1";
@@ -1320,9 +1322,20 @@
       }
     }
 
+    function stopAutoFill() {
+      if (!autoFillRunning) return;
+      autoFillAborted = true;
+      if (resolveAutoFillStopped) resolveAutoFillStopped();
+    }
+
+    // Lets the stop button end a fill step that never settles.
+    function untilAutoFillStopped(promise) {
+      return autoFillStopped ? Promise.race([promise, autoFillStopped]) : promise;
+    }
+
     async function autoFillPage() {
       if (autoFillRunning) {
-        autoFillAborted = true;
+        stopAutoFill();
         return;
       }
       if (typeof opts.refreshAiRecognition === "function") {
@@ -1333,8 +1346,10 @@
 
       autoFillRunning = true;
       autoFillAborted = false;
+      autoFillStopped = new Promise(function (resolve) { resolveAutoFillStopped = resolve; });
       setAutoFillButtonState(true);
       setAutoFillPageAuraState(true);
+      var filledProfile = {};
 
       try {
         for (var i = 0; i < targets.length; i++) {
@@ -1349,35 +1364,42 @@
           if ((entry.fieldKey || entry.kind === "fallback") && !value) continue;
 
           entry.target.scrollIntoView({ behavior: "smooth", block: "center" });
-          await delay(120);
+          await untilAutoFillStopped(delay(120));
           if (autoFillAborted) break;
 
           var filled = entry.adapter === "element"
-            ? await elementFormControlApi.fillElementControl(entry, {
+            ? await untilAutoFillStopped(elementFormControlApi.fillElementControl(entry, {
               document: doc,
               editableTargetApi: editableTargetApi
-            })
+            }))
             : entry.fieldKey || entry.kind === "fallback"
               ? editableTargetApi.fillEditableTarget(entry.target, value)
               : editableTargetApi.fillGenericFormControl(entry.targets);
+          if (autoFillAborted) break;
           if (!filled) continue;
           hideFallback();
           pulseFlash("copy");
+          if (entry.fieldKey && entry.adapter !== "element") filledProfile[entry.fieldKey] = value;
           if (entry.fieldKey) regenerateFieldValue(entry.fieldKey);
 
-          if (i < targets.length - 1) await delay(200);
+          if (i < targets.length - 1) await untilAutoFillStopped(delay(200));
         }
 
         var wasAborted = autoFillAborted;
-        if (!wasAborted) {
+        if (wasAborted) {
+          showDockMessage("已停止填充");
+        } else {
           pulseFlash("regen");
           showDockMessage("填完啦！");
         }
       } finally {
         autoFillRunning = false;
         autoFillAborted = false;
+        autoFillStopped = null;
+        resolveAutoFillStopped = null;
         setAutoFillButtonState(false);
         setAutoFillPageAuraState(false);
+        if (Object.keys(filledProfile).length) recordGeneratedProfile(filledProfile);
       }
     }
 
@@ -1610,10 +1632,10 @@
       return scopeClient ? scopeClient.getScope() : "";
     }
 
-    function recordGeneratedProfile() {
+    function recordGeneratedProfile(profile) {
       const scope = getCurrentScopeKey();
       if (!scope || !dataRecordsApi || typeof dataRecordsApi.recordGeneratedProfile !== "function") return Promise.resolve([]);
-      return dataRecordsApi.recordGeneratedProfile(scope, state.profile).catch(function () {
+      return dataRecordsApi.recordGeneratedProfile(scope, profile || state.profile).catch(function () {
         return [];
       });
     }
@@ -1860,6 +1882,7 @@
         '  <div class="ctdp-autofill-status" data-role="autofill-status">',
         '    <span class="ctdp-autofill-dot"></span>',
         '    <span data-role="autofill-status-text">填写中…</span>',
+        '    <button class="ctdp-autofill-stop" type="button" data-role="stop-auto-fill" aria-label="停止填充" title="停止填充"></button>',
         "  </div>",
         "</div>",
         '<div class="ctdp-dock-message" data-role="dock-message" hidden>',
@@ -2036,6 +2059,10 @@
         }
         if (role === "auto-fill" || role === "quick-auto-fill") {
           autoFillPage();
+          return;
+        }
+        if (role === "stop-auto-fill") {
+          stopAutoFill();
           return;
         }
         if (role === "quick-export") {

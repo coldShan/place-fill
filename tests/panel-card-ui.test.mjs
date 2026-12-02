@@ -295,6 +295,20 @@ test("auto fill toggles a page aura overlay while filling targets", () => {
   assert.match(panelScript, /finally\s*\{[\s\S]*?setAutoFillPageAuraState\(false\)/);
 });
 
+test("auto fill status strip has a stop button that ends a stuck fill", () => {
+  assert.match(panelScript, /data-role="autofill-status-text">填写中…<\/span>',\s*'\s*<button class="ctdp-autofill-stop" type="button" data-role="stop-auto-fill" aria-label="停止填充"/);
+  assert.match(panelScript, /role === "stop-auto-fill"[\s\S]*?stopAutoFill\(\)/);
+  assert.match(panelScript, /function stopAutoFill\(\)\s*\{[\s\S]*?autoFillAborted = true;[\s\S]*?resolveAutoFillStopped\(\)/);
+  assert.match(panelScript, /await untilAutoFillStopped\(elementFormControlApi\.fillElementControl\(/);
+  assert.match(panelStyles, /\.ctdp-autofill-stop\s*\{[^}]*pointer-events:\s*auto;/);
+});
+
+test("auto fill records the values it actually filled into generated history", () => {
+  assert.match(panelScript, /function recordGeneratedProfile\(profile\)\s*\{[\s\S]*?profile \|\| state\.profile/);
+  assert.match(panelScript, /filledProfile\[entry\.fieldKey\] = value;[\s\S]*?regenerateFieldValue\(entry\.fieldKey\)/);
+  assert.match(panelScript, /finally\s*\{[\s\S]*?if \(Object\.keys\(filledProfile\)\.length\) recordGeneratedProfile\(filledProfile\);/);
+});
+
 test("one-click fill collects only empty native controls without requiring semantic matches", () => {
   const form = {};
   const rootNode = {};
