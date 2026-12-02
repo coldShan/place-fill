@@ -49,6 +49,14 @@
       "matches": [
         "<all_urls>"
       ]
+    },
+    {
+      "resources": [
+        "src/sidepanel.css"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
     }
   ],
   "content_scripts": [
@@ -73,13 +81,13 @@
         "src/storage-mirror.js",
         "generated/data-records-api.js",
         "src/content-script-scope.js",
+        "src/shadow-mount.js",
         "src/content-script-panel.js",
         "src/content-script-smartfill.js",
         "src/content-script.js"
       ],
       "css": [
-        "src/theme.css",
-        "src/sidepanel.css"
+        "src/page-focus.css"
       ],
       "run_at": "document_idle"
     }

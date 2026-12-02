@@ -39,14 +39,13 @@ test("manifest enables all-sites editable injection with context menu permission
     "src/storage-mirror.js",
     "generated/data-records-api.js",
     "src/content-script-scope.js",
+    "src/shadow-mount.js",
     "src/content-script-panel.js",
     "src/content-script-smartfill.js",
     "src/content-script.js"
   ]);
-  assert.deepEqual(manifest.content_scripts[0].css, [
-    "src/theme.css",
-    "src/sidepanel.css"
-  ]);
+  // 面板样式在 Shadow DOM 内加载，全局只注入页面输入框的聚焦高亮
+  assert.deepEqual(manifest.content_scripts[0].css, ["src/page-focus.css"]);
   assert.equal(Array.isArray(manifest.host_permissions), true);
   assert.equal(manifest.host_permissions.includes("https://api.github.com/*"), true);
   assert.equal(manifest.host_permissions.includes("https://*/*"), false);
@@ -75,6 +74,10 @@ test("manifest exposes lucide svg assets and app logo png assets to injected pag
     },
     {
       resources: ["assets/app-icons/*.png"],
+      matches: ["<all_urls>"]
+    },
+    {
+      resources: ["src/sidepanel.css"],
       matches: ["<all_urls>"]
     }
   ]);

@@ -39,6 +39,7 @@
     const smartFillApi = opts.smartFillApi;
     const doc = opts.document;
     const win = opts.window;
+    const shadowMountApi = opts.shadowMountApi || rootScope.ChromeTestDataShadowMount || null;
     const getFieldValue = typeof opts.getFieldValue === "function" ? opts.getFieldValue : function () { return ""; };
     const getCurrentScope = typeof opts.getCurrentScope === "function" ? opts.getCurrentScope : function () { return ""; };
     const isEnabled = typeof opts.isEnabled === "function" ? opts.isEnabled : function () { return true; };
@@ -48,6 +49,8 @@
     const FOCUS_RING_FADE_OUT_MS = 120;
 
     let smartButton = null;
+    // Shadow DOM 宿主；页面级事件的 target 会被重定向到它
+    let smartHost = null;
     let activeSmartTarget = null;
     let activeSmartFieldKey = null;
     let lastContextTarget = null;
@@ -361,7 +364,9 @@
     }
 
     function isInteractionTarget(node) {
-      return !!(smartButton && node && typeof smartButton.contains === "function" && smartButton.contains(node));
+      if (!smartButton || !node) return false;
+      if (smartHost && node === smartHost) return true;
+      return typeof smartButton.contains === "function" && smartButton.contains(node);
     }
 
     function handleDocumentPointerDown(target) {
@@ -380,7 +385,16 @@
       smartButton.hidden = true;
       smartButton.setAttribute("data-visible", "false");
       smartButton.setAttribute("aria-label", "智能填充当前字段");
-      doc.documentElement.appendChild(smartButton);
+      const shadowMount = shadowMountApi && typeof shadowMountApi.createShadowMount === "function"
+        ? shadowMountApi.createShadowMount(doc, { kind: "smartfill" })
+        : null;
+      if (shadowMount) {
+        shadowMount.root.appendChild(smartButton);
+        smartHost = shadowMount.host;
+      } else {
+        doc.documentElement.appendChild(smartButton);
+        smartHost = smartButton;
+      }
 
       smartButton.addEventListener("mousedown", function (event) {
         if (event.target.closest("[data-role]")) {

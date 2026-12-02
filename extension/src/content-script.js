@@ -15,6 +15,7 @@
   const dataRecordsApi = globalThis.ChromeTestDataDataRecords;
   const panelControllerApi = globalThis.ChromeTestDataContentScriptPanel;
   const smartFillControllerApi = globalThis.ChromeTestDataContentScriptSmartFill;
+  const shadowMountApi = globalThis.ChromeTestDataShadowMount;
 
   if (
     !generators ||
@@ -203,6 +204,7 @@
     },
     panelStateApi,
     scopeClient,
+    shadowMountApi,
     siteFeatureToggleApi,
     smartFillApi,
     systemScopeApi,
@@ -273,6 +275,7 @@
     },
     onAddCurrentPageToFavorites: panelController.addCurrentPageToFavorites,
     onFieldFilled: panelController.consumeFieldValue,
+    shadowMountApi,
     smartFillApi,
     refreshAiRecognition,
     window

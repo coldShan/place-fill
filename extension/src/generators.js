@@ -374,6 +374,23 @@
     return "";
   }
 
+  const REGION_FIELD_KEYS = Object.freeze(["creditCode", "idNumber", "address", "postalCode", "landline"]);
+
+  // 换一个地区重新生成全部地区相关字段，其余字段保持不变；用于一整轮填充结束后，避免地区一直不变
+  function rerollProfileRegion(profile, rng) {
+    const source = profile && typeof profile === "object" ? profile : {};
+    const current = inferRegionFromProfile(source);
+    const candidates = current && REGIONS.length > 1
+      ? REGIONS.filter(function (region) { return region !== current; })
+      : REGIONS;
+    const context = { region: pick(candidates, rng) };
+    const next = Object.assign({}, source);
+    REGION_FIELD_KEYS.forEach(function (fieldKey) {
+      if (Object.prototype.hasOwnProperty.call(source, fieldKey)) next[fieldKey] = generateFieldValue(fieldKey, rng, context);
+    });
+    return next;
+  }
+
   function generateProfile(rng) {
     const context = { region: pick(REGIONS, rng) };
     return Object.fromEntries(
@@ -396,6 +413,7 @@
     CREDIT_CODE_ALPHABET,
     GeneratedFieldLabels,
     REGIONS,
+    REGION_FIELD_KEYS,
     formatProfileForCopy,
     generateAddress,
     generateAccountNumber,
@@ -411,6 +429,7 @@
     generateProfile,
     generateUnifiedSocialCreditCode,
     inferRegionFromProfile,
+    rerollProfileRegion,
     validateBankCardNumber,
     validateChineseIdNumber,
     validateOrganizationCode,

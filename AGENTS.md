@@ -17,7 +17,7 @@
 
 - `extension/`: Chrome Manifest V3 extension source (the only directory shipped in release zips)
 - `extension/background.js`: service worker; must stay at the extension root
-- `extension/src/`: plain-JS extension modules, content-script CSS (`theme.css`, `sidepanel.css`), and extension-page scripts
+- `extension/src/`: plain-JS extension modules, the Shadow DOM UI stylesheet (`sidepanel.css`), the global page-input focus stylesheet (`page-focus.css`), the data manager theme (`theme.css`), and extension-page scripts
 - `extension/generated/`: committed Vite output (`data-manager.js`, `data-manager.css`, `data-manager-bridge.js`, `data-records-api.js`, `offline-form-snapshot-api.js`, `system-scope-api.js`)
 - `extension/src-ts/shared/`: shared TypeScript logic (data records, data-manager routing, field meta, offline form snapshots, `system-scope.ts` scope keys and identification, `system-registry.ts` system profile registry, `scope-migration.ts` legacy-data migration)
 - `extension/src-ts/bridges/`: IIFE entry points that expose shared TypeScript logic as globals (`system-scope-global.ts` exposes `ChromeTestDataSystemScope`)
@@ -131,9 +131,10 @@ pnpm release:verify --carrier /tmp/place-fill-update.png
 13. `storage-mirror.js`: shared full-backup data shape and IndexedDB mirror helpers
 14. `generated/data-records-api.js`: shared data-record helpers
 15. `content-script-scope.js`: page scope resolution (sessionStorage `ctdp.system` marker, title watching, background queries and pushes)
-16. `content-script-panel.js`: side panel controller
-17. `content-script-smartfill.js`: floating fill UI near inputs
-18. `content-script.js`: top-level orchestrator
+16. `shadow-mount.js`: closed Shadow DOM hosts (`<ctdp-host>`) for the panel and floating UI
+17. `content-script-panel.js`: side panel controller
+18. `content-script-smartfill.js`: floating fill UI near inputs
+19. `content-script.js`: top-level orchestrator
 
 ### Background Worker Load Order
 
@@ -183,8 +184,9 @@ The background worker owns system identification:
 
 ### DOM Structure Note
 
-- `.ctdp-smartfocus` and `.ctdp-root` are siblings mounted under `<html>`.
-- When styling state that affects `.ctdp-smartfocus`, target it through `html[data-attr] .ctdp-smartfocus`, not `.ctdp-root .ctdp-smartfocus`.
+- The panel (`.ctdp-root`) and the floating fill UI each live in their own closed shadow root on a `<ctdp-host data-ctdp-host="panel|smartfill">` element appended to `<html>`. `shadow-mount.js` fetches `src/sidepanel.css` (a web-accessible resource) into each shadow root as a `<style>` and keeps the host hidden until it loads; `:host { all: initial }` blocks inherited page styles.
+- Manifest-injected CSS is limited to `src/page-focus.css`, which styles the page's own focused inputs (`[data-ctdp-smartfocus-target]`, `html[data-ctdp-focus-style]`). Never add plugin UI rules to it, and never use `html`/`body`/`:root` selectors in `sidepanel.css` (they cannot match inside a shadow root).
+- Document-level event targets are retargeted to the host, so detect own UI with `isOwnUiNode` / the host element rather than `closest(".ctdp-root")`.
 
 ### Controller Dependency Injection
 

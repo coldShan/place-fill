@@ -21,7 +21,9 @@ const {
   generateProfile,
   generateUnifiedSocialCreditCode,
   inferRegionFromProfile,
+  REGION_FIELD_KEYS,
   REGIONS,
+  rerollProfileRegion,
   validateBankCardNumber,
   validateChineseIdNumber,
   validateOrganizationCode,
@@ -257,4 +259,22 @@ test("inferRegionFromProfile falls back through address, postal code and landlin
   assert.equal(inferRegionFromProfile({ landline: "0571-88886666" }), region);
   assert.equal(inferRegionFromProfile({ idNumber: "999999199001011234" }), null);
   assert.equal(inferRegionFromProfile(null), null);
+});
+
+test("rerollProfileRegion moves every region field to another region and keeps the rest", () => {
+  for (let i = 0; i < 30; i += 1) {
+    const profile = generateProfile();
+    const before = inferRegionFromProfile(profile);
+    const next = rerollProfileRegion(profile);
+    const after = inferRegionFromProfile(next);
+    assert.notEqual(after, before);
+    assert.equal(next.creditCode.slice(2, 8), after.code);
+    assert.equal(next.postalCode, after.postalCode);
+    assert.equal(next.landline.startsWith(after.areaCode + "-"), true);
+    assert.equal(next.address.startsWith(after.province + after.city + after.district), true);
+    for (const key of Object.keys(profile)) {
+      if (!REGION_FIELD_KEYS.includes(key)) assert.equal(next[key], profile[key]);
+    }
+    assert.equal(profile.idNumber.slice(0, 6), before.code, "input profile is not mutated");
+  }
 });

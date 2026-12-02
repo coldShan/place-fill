@@ -237,6 +237,12 @@
     return copied;
   }
 
+  function isOwnUiNode(node) {
+    const shadowMountApi = rootScope.ChromeTestDataShadowMount;
+    if (shadowMountApi && typeof shadowMountApi.isOwnUiNode === "function") return shadowMountApi.isOwnUiNode(node);
+    return !!(node && typeof node.closest === "function" && node.closest(".ctdp-root"));
+  }
+
   function resolveAutoFillScope(doc) {
     const scopes = Array.from(doc.querySelectorAll(
       'dialog[open], [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"], .el-dialog__wrapper, .el-overlay-dialog, .el-drawer__container'
@@ -261,7 +267,7 @@
     const elementRoots = new Set();
 
     candidates.forEach(function (node) {
-      if (typeof node.closest === "function" && node.closest(".ctdp-root")) return;
+      if (isOwnUiNode(node)) return;
       if (isSensitiveFormControl(node)) return;
       const elementEntry = elementFormControlApi && elementFormControlApi.describeElementControl(node);
       if (elementEntry) {
@@ -323,7 +329,7 @@
       'input, textarea, [contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"]'
     )).forEach(function (node) {
       const target = node;
-      if (typeof target.closest === "function" && target.closest(".ctdp-root")) return;
+      if (isOwnUiNode(target)) return;
       if (seen.has(target)) return;
       seen.add(target);
       if (String(target.tagName || "").toUpperCase() === "INPUT" && /^(?:button|checkbox|color|file|hidden|image|radio|range|reset|submit)$/i.test(String(target.type || "text"))) return;
@@ -353,6 +359,7 @@
     const doc = opts.document;
     const win = opts.window;
     const canRenderPanel = opts.canRenderPanel !== false;
+    const shadowMountApi = opts.shadowMountApi || rootScope.ChromeTestDataShadowMount || null;
     const onOverridesImported = typeof opts.onOverridesImported === "function" ? opts.onOverridesImported : function () {};
     const onSiteFeatureEnabledChanged = typeof opts.onSiteFeatureEnabledChanged === "function" ? opts.onSiteFeatureEnabledChanged : function () {};
 
@@ -366,6 +373,8 @@
     const userDataBackupApi = rootScope.ChromeTestDataStorageMirror;
     const extensionVersion = runtimeApi && typeof runtimeApi.getManifest === "function" ? String(runtimeApi.getManifest().version || "") : "";
     let root = null;
+    // Shadow DOM 宿主；页面级事件的 target 会被重定向到它
+    let panelHost = null;
     let fieldGrid = null;
     let mainView = null;
     let settingsView = null;
@@ -480,7 +489,9 @@
     }
 
     function isPanelInteractionTarget(target) {
-      return !!(root && target && typeof root.contains === "function" && root.contains(target));
+      if (!root || !target) return false;
+      if (panelHost && target === panelHost) return true;
+      return typeof root.contains === "function" && root.contains(target);
     }
 
     function setPanelView(view) {
@@ -1351,6 +1362,7 @@
       setAutoFillButtonState(true);
       setAutoFillPageAuraState(true);
       var filledProfile = {};
+      var consumedFieldKeys = new Set();
 
       try {
         for (var i = 0; i < targets.length; i++) {
@@ -1381,7 +1393,10 @@
           hideFallback();
           pulseFlash("copy");
           if (entry.fieldKey && entry.adapter !== "element") filledProfile[entry.fieldKey] = value;
-          if (entry.fieldKey) regenerateFieldValue(entry.fieldKey);
+          if (entry.fieldKey) {
+            regenerateFieldValue(entry.fieldKey);
+            consumedFieldKeys.add(entry.fieldKey);
+          }
 
           if (i < targets.length - 1) await untilAutoFillStopped(delay(200));
         }
@@ -1401,7 +1416,18 @@
         setAutoFillButtonState(false);
         setAutoFillPageAuraState(false);
         if (Object.keys(filledProfile).length) recordGeneratedProfile(filledProfile);
+        rerollRegionAfterAutoFill(consumedFieldKeys);
       }
+    }
+
+    // 填充过程中单项重新生成会沿用原地区（保证本轮已填和未填字段一致）；
+    // 一整轮结束后若用过地区相关字段，换一个地区，避免下一轮仍是同一地区
+    function rerollRegionAfterAutoFill(consumedFieldKeys) {
+      if (!generators || typeof generators.rerollProfileRegion !== "function") return;
+      const regionKeys = Array.isArray(generators.REGION_FIELD_KEYS) ? generators.REGION_FIELD_KEYS : [];
+      if (!regionKeys.some(function (fieldKey) { return consumedFieldKeys.has(fieldKey); })) return;
+      state.profile = generators.rerollProfileRegion(state.profile);
+      regionKeys.forEach(syncFieldCardValue);
     }
 
     function syncSiteFeatureToggle() {
@@ -2005,7 +2031,16 @@
         "</section>"
       ].join("");
 
-      doc.documentElement.appendChild(root);
+      const shadowMount = shadowMountApi && typeof shadowMountApi.createShadowMount === "function"
+        ? shadowMountApi.createShadowMount(doc, { kind: "panel" })
+        : null;
+      if (shadowMount) {
+        shadowMount.root.appendChild(root);
+        panelHost = shadowMount.host;
+      } else {
+        doc.documentElement.appendChild(root);
+        panelHost = root;
+      }
 
       mainView = root.querySelector('[data-role="main-view"]');
       settingsView = root.querySelector('[data-role="settings-view"]');

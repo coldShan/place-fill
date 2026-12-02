@@ -1,4 +1,12 @@
-:root {
+/* 面板与输入框旁浮层的样式，加载在 Shadow DOM 内（见 shadow-mount.js）。
+   页面输入框的聚焦高亮在 page-focus.css 中以全局样式注入。 */
+:host {
+  all: initial !important;
+}
+
+:host {
+  --place-fill-accent-rgb: 43 127 216;
+
   /* ── 面板底色 ────────────────────────────── */
   --ctdp-panel: rgba(255, 255, 255, 0.30);
   --ctdp-panel-strong: rgba(255, 255, 255, 0.24);
@@ -165,58 +173,6 @@
   transition:
     opacity 160ms ease,
     transform 160ms ease;
-}
-
-[data-ctdp-smartfocus-target="true"],
-[data-ctdp-smartfocus-target="true"]:focus,
-[data-ctdp-smartfocus-target="true"]:focus-visible,
-[data-ctdp-smartfocus-target="true"]:focus-within {
-  --ctdp-focus-radius: 14px;
-  border: 1.5px solid transparent !important;
-  border-radius: var(--ctdp-focus-radius) !important;
-  background-image:
-    linear-gradient(var(--ctdp-smartfocus-surface, rgba(255, 255, 255, 0.98)), var(--ctdp-smartfocus-surface, rgba(255, 255, 255, 0.98))),
-    linear-gradient(135deg, rgba(52, 211, 153, 0.82), rgba(96, 165, 250, 0.7), rgba(251, 191, 36, 0.64), rgba(248, 113, 113, 0.72)) !important;
-  background-origin: padding-box, border-box !important;
-  background-clip: padding-box, border-box !important;
-  background-size: auto, 300% 300% !important;
-  outline: none !important;
-  border-color: transparent !important;
-  box-shadow: none !important;
-  transition:
-    box-shadow 220ms ease,
-    background-position 220ms ease,
-    filter 220ms ease,
-    transform 220ms ease !important;
-  animation: ctdp-focus-aurora-shift 4s ease infinite paused;
-}
-
-[data-ctdp-smartfocus-target="true"][data-ctdp-smartfocus-visible="true"] {
-  box-shadow:
-    -8px 0 16px rgba(96, 165, 250, 0.1),
-    8px 0 16px rgba(248, 113, 113, 0.09),
-    0 -3px 10px rgba(52, 211, 153, 0.06),
-    0 8px 14px rgba(251, 191, 36, 0.06) !important;
-  animation:
-    ctdp-focus-aurora-shift 4s ease infinite,
-    ctdp-focus-breathe 2.8s ease-in-out infinite;
-}
-
-[data-ctdp-focus-style="bold"] [data-ctdp-smartfocus-target="true"],
-[data-ctdp-focus-style="bold"] [data-ctdp-smartfocus-target="true"]:focus,
-[data-ctdp-focus-style="bold"] [data-ctdp-smartfocus-target="true"]:focus-visible,
-[data-ctdp-focus-style="bold"] [data-ctdp-smartfocus-target="true"]:focus-within {
-  background-image:
-    linear-gradient(var(--ctdp-smartfocus-surface, rgba(255, 255, 255, 0.98)), var(--ctdp-smartfocus-surface, rgba(255, 255, 255, 0.98))),
-    linear-gradient(135deg, rgba(124, 58, 237, 0.9), rgba(6, 182, 212, 0.86), rgba(236, 72, 153, 0.86), rgba(245, 158, 11, 0.8)) !important;
-}
-
-[data-ctdp-focus-style="bold"] [data-ctdp-smartfocus-target="true"][data-ctdp-smartfocus-visible="true"] {
-  box-shadow:
-    0 0 24px rgba(236, 72, 153, 0.28),
-    0 0 34px rgba(245, 158, 11, 0.16) !important;
-  filter: saturate(1.08);
-  animation: ctdp-focus-aurora-shift 4s ease infinite;
 }
 
 .ctdp-smartfill[data-visible="false"] {
@@ -2102,34 +2058,4 @@
   35%  { transform: scale(0.93); }
   68%  { transform: scale(1.04); }
   100% { transform: scale(1); }
-}
-
-@keyframes ctdp-focus-aurora-shift {
-  0%,
-  100% {
-    background-position: 0% 50%;
-  }
-
-  50% {
-    background-position: 100% 50%;
-  }
-}
-
-@keyframes ctdp-focus-breathe {
-  0%,
-  100% {
-    box-shadow:
-      -7px 0 14px rgba(96, 165, 250, 0.08),
-      7px 0 14px rgba(248, 113, 113, 0.07),
-      0 -2px 8px rgba(52, 211, 153, 0.05),
-      0 6px 12px rgba(251, 191, 36, 0.05);
-  }
-
-  50% {
-    box-shadow:
-      -10px 0 20px rgba(96, 165, 250, 0.14),
-      10px 0 20px rgba(248, 113, 113, 0.13),
-      0 -4px 12px rgba(52, 211, 153, 0.08),
-      0 10px 16px rgba(251, 191, 36, 0.08);
-  }
 }
