@@ -772,8 +772,9 @@ test("data settings keep backup and restore visible while nesting annotation too
 });
 
 test("settings view supports full data backup and restore", () => {
-  assert.match(panelScript, /userDataBackupApi\.buildFullBackupPayload/);
-  assert.match(panelScript, /userDataBackupApi\.getFullBackupStorageChanges/);
+  // 读写细节在 storage-mirror.js（见 storage-mirror.test.mjs），面板只负责下载与恢复后的刷新
+  assert.match(panelScript, /userDataBackupApi\.readFullBackupPayload\(\)/);
+  assert.match(panelScript, /userDataBackupApi\.applyFullBackupPayload\(payload/);
   assert.match(panelScript, /function exportFullBackup\(\)/);
   assert.match(panelScript, /function importFullBackupFile\(file\)/);
   assert.match(panelScript, /place-fill-full-backup\.json/);

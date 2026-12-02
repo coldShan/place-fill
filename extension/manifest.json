@@ -66,6 +66,7 @@
         "src/storage-mirror.js",
         "generated/data-records-api.js",
         "src/shadow-mount.js",
+        "src/page-form-fill.js",
         "src/content-script-panel.js",
         "src/content-script-smartfill.js",
         "src/content-script.js"

@@ -22,6 +22,7 @@
   ];
 
   const SYSTEM_PROFILES_STORAGE_KEY = "ctdp.systemProfiles.v1";
+  const SMART_FILL_OVERRIDES_STORAGE_KEY = "ctdp.smartFillOverrides.v1";
 
   function hasOwn(object, key) {
     return Object.prototype.hasOwnProperty.call(object || {}, key);
@@ -193,6 +194,51 @@
     return { removeKeys, values };
   }
 
+  // 导出和恢复全量备份时必须如实报告存储失败，因此这里不像镜像读写那样吞掉错误
+  function callStorageAreaStrict(storageArea, method, argument, failureMessage) {
+    if (!storageArea || typeof storageArea[method] !== "function") return Promise.reject(new Error("本地存储不可用"));
+    return new Promise(function (resolve, reject) {
+      let settled = false;
+      function done(result) {
+        if (settled) return;
+        settled = true;
+        resolve(result);
+      }
+      function fail(error) {
+        if (settled) return;
+        settled = true;
+        reject(error || new Error(failureMessage));
+      }
+      try {
+        const maybePromise = storageArea[method](argument, done);
+        if (maybePromise && typeof maybePromise.then === "function") maybePromise.then(done, fail);
+      } catch (error) {
+        fail(error);
+      }
+    });
+  }
+
+  async function readFullBackupPayload(env) {
+    const result = await callStorageAreaStrict(getStorageArea(env), "get", STORAGE_KEYS, "读取本地存储失败");
+    return buildFullBackupPayload(result && typeof result === "object" ? result : {});
+  }
+
+  // 标注数据交给 replaceManualFieldOverrides 写入，以便同步到本地目录备份
+  async function applyFullBackupPayload(payload, env) {
+    const storageArea = getStorageArea(env);
+    const replaceManualFieldOverrides = env && env.replaceManualFieldOverrides;
+    const changes = getFullBackupStorageChanges(payload);
+    const values = changes.values;
+    const removeKeys = changes.removeKeys.filter(function (key) { return key !== SMART_FILL_OVERRIDES_STORAGE_KEY; });
+    delete values[SMART_FILL_OVERRIDES_STORAGE_KEY];
+
+    if (removeKeys.length) await callStorageAreaStrict(storageArea, "remove", removeKeys, "清理本地存储失败");
+    if (Object.keys(values).length) await callStorageAreaStrict(storageArea, "set", values, "写入本地存储失败");
+    if (hasOwn(payload.storage, SMART_FILL_OVERRIDES_STORAGE_KEY) && typeof replaceManualFieldOverrides === "function") {
+      await replaceManualFieldOverrides(payload.storage[SMART_FILL_OVERRIDES_STORAGE_KEY] || {});
+    }
+  }
+
   function isSupportedSnapshot(snapshot) {
     return !!(
       snapshot &&
@@ -258,10 +304,12 @@
     FULL_BACKUP_VERSION,
     MIRROR_FORMAT,
     STORAGE_KEYS,
+    applyFullBackupPayload,
     assertFullBackupPayload,
     buildFullBackupPayload,
     getFullBackupStorageChanges,
     mirrorStorageLocalToIndexedDb,
+    readFullBackupPayload,
     readIndexedDbSnapshot,
     restoreStorageLocalFromIndexedDbIfEmpty
   };

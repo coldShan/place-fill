@@ -140,9 +140,10 @@ Chrome injects only a small bootstrap into every frame (`manifest.json` `content
 11. `storage-mirror.js`: shared full-backup data shape and IndexedDB mirror helpers
 12. `generated/data-records-api.js`: shared data-record helpers
 13. `shadow-mount.js`: closed Shadow DOM hosts (`<ctdp-host>`) for the panel and floating UI
-14. `content-script-panel.js`: side panel controller
-15. `content-script-smartfill.js`: floating fill UI near inputs
-16. `content-script.js`: top-level orchestrator (reuses the bootstrap's scope client through `ChromeTestDataContentBootstrapContext`)
+14. `page-form-fill.js`: page form collection for one-click fill and favorites (fill targets, fallback values, sensitive-control filtering)
+15. `content-script-panel.js`: side panel controller
+16. `content-script-smartfill.js`: floating fill UI near inputs
+17. `content-script.js`: top-level orchestrator (reuses the bootstrap's scope client through `ChromeTestDataContentBootstrapContext`)
 
 ### Background Worker Load Order
 

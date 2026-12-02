@@ -155,3 +155,50 @@ test("storage mirror keeps the existing indexeddb snapshot when chrome local is 
 test("STORAGE_KEYS includes the system registry key", () => {
   assert.ok(storageMirror.STORAGE_KEYS.includes("ctdp.systemProfiles.v1"));
 });
+
+test("full backup restore removes, writes and hands annotations to the override writer", async () => {
+  const storageArea = createStorageArea({
+    "ctdp.systemProfiles.v1": { old: true },
+    "ctdp.dockTop.v1": 50
+  });
+  const removed = [];
+  storageArea.remove = function (keys, callback) {
+    keys.forEach(function (key) {
+      removed.push(key);
+      delete storageArea.values[key];
+    });
+    callback();
+  };
+  const replaced = [];
+  await storageMirror.applyFullBackupPayload(
+    {
+      format: storageMirror.FULL_BACKUP_FORMAT,
+      version: storageMirror.FULL_BACKUP_VERSION,
+      storage: {
+        "ctdp.dockTop.v1": 120,
+        "ctdp.focusStyle.v1": null,
+        "ctdp.smartFillOverrides.v1": { "host:a::top::f": { fieldKey: "mobile" } }
+      }
+    },
+    { storageArea, replaceManualFieldOverrides: (overrides) => replaced.push(overrides) }
+  );
+  assert.equal(storageArea.values["ctdp.dockTop.v1"], 120);
+  assert.equal(removed.includes("ctdp.systemProfiles.v1"), true);
+  assert.equal(removed.includes("ctdp.focusStyle.v1"), true);
+  assert.equal(Object.prototype.hasOwnProperty.call(storageArea.values, "ctdp.smartFillOverrides.v1"), false);
+  assert.deepEqual(replaced, [{ "host:a::top::f": { fieldKey: "mobile" } }]);
+});
+
+test("full backup export reports storage failures instead of exporting empty data", async () => {
+  const storageArea = {
+    get(_keys, _callback) {
+      return Promise.reject(new Error("quota"));
+    }
+  };
+  await assert.rejects(storageMirror.readFullBackupPayload({ storageArea }), /quota/);
+  await assert.rejects(storageMirror.readFullBackupPayload({ storageArea: null }), /本地存储不可用/);
+
+  const payload = await storageMirror.readFullBackupPayload({ storageArea: createStorageArea({ "ctdp.dockTop.v1": 80 }) });
+  assert.equal(payload.format, storageMirror.FULL_BACKUP_FORMAT);
+  assert.equal(payload.storage["ctdp.dockTop.v1"], 80);
+});
