@@ -1210,7 +1210,8 @@
     }
 
     function regenerateFieldValue(fieldKey) {
-      const nextValue = generators.generateFieldValue(fieldKey);
+      // 传入当前整组数据，地区相关字段保持一致
+      const nextValue = generators.generateFieldValue(fieldKey, undefined, state.profile);
       if (!nextValue) return "";
       state.profile[fieldKey] = nextValue;
       if (state.copiedFieldKey === fieldKey && state.copiedProfileIndex === 0) {

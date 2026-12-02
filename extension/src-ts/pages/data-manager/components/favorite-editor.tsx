@@ -235,7 +235,7 @@ export function FavoriteEditor(props: {
                           class="dm-input-addon"
                           aria-label={"随机生成" + getFieldLabel(fieldKey)}
                           title={"随机生成" + getFieldLabel(fieldKey)}
-                          onClick={function () { updateField(fieldKey, generateFieldValue(fieldKey, generatorsApi)); }}
+                          onClick={function () { updateField(fieldKey, generateFieldValue(fieldKey, generatorsApi, draft.profile)); }}
                         >
                           <Icon name="dices" />
                         </button>

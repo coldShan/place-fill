@@ -1798,10 +1798,11 @@ function getFieldWarning(fieldKey, value, api) {
 function getGeneratorsApi() {
   return typeof window !== "undefined" && window.ChromeTestDataGenerators || {};
 }
-function generateFieldValue(fieldKey, api = getGeneratorsApi()) {
-  return typeof api.generateFieldValue === "function" ? String(api.generateFieldValue(fieldKey) || "") : "";
+function generateFieldValue(fieldKey, api = getGeneratorsApi(), profile) {
+  return typeof api.generateFieldValue === "function" ? String(api.generateFieldValue(fieldKey, void 0, profile) || "") : "";
 }
 function generateRandomProfile(api = getGeneratorsApi()) {
+  if (typeof api.generateProfile === "function") return normalizeProfile(api.generateProfile());
   return normalizeProfile(Object.fromEntries(FIELD_KEYS.map(function(fieldKey) {
     return [fieldKey, generateFieldValue(fieldKey, api)];
   })));
@@ -2080,7 +2081,7 @@ function FavoriteEditor(props) {
                           "aria-label": "随机生成" + getFieldLabel(fieldKey),
                           title: "随机生成" + getFieldLabel(fieldKey),
                           onClick: function() {
-                            updateField(fieldKey, generateFieldValue(fieldKey, generatorsApi));
+                            updateField(fieldKey, generateFieldValue(fieldKey, generatorsApi, draft.profile));
                           },
                           children: /* @__PURE__ */ u$1(Icon, { name: "dices" })
                         }

@@ -20,9 +20,13 @@ const {
   generatePostalCode,
   generateProfile,
   generateUnifiedSocialCreditCode,
+  inferRegionFromProfile,
+  REGIONS,
   validateBankCardNumber,
   validateChineseIdNumber,
-  validateUnifiedSocialCreditCode
+  validateOrganizationCode,
+  validateUnifiedSocialCreditCode,
+  validateUnifiedSocialCreditCodeStructure
 } = generatorsPkg;
 const { getFieldDefinitions, getFieldKeys } = fieldMetaPkg;
 
@@ -44,6 +48,34 @@ test("generateUnifiedSocialCreditCode returns 18 chars with valid checksum", () 
     assert.equal(CREDIT_CODE_ALPHABET.includes(char), true);
   }
   assert.equal(validateUnifiedSocialCreditCode(code), true);
+});
+
+test("generateUnifiedSocialCreditCode follows GB 32100 structure", () => {
+  for (let i = 0; i < 200; i += 1) {
+    const code = generateUnifiedSocialCreditCode();
+    assert.equal(code.slice(0, 2), "91");
+    assert.equal(REGIONS.some((region) => region.code === code.slice(2, 8)), true);
+    assert.equal(validateOrganizationCode(code.slice(8, 17)), true, code);
+    assert.equal(validateUnifiedSocialCreditCodeStructure(code), true, code);
+  }
+});
+
+test("validateOrganizationCode accepts real codes and rejects bad check digits", () => {
+  assert.equal(validateOrganizationCode("M000100Y4"), true);
+  assert.equal(validateOrganizationCode("M000100Y5"), false);
+  assert.equal(validateUnifiedSocialCreditCodeStructure("91350100M000100Y43"), true);
+});
+
+test("validateUnifiedSocialCreditCodeStructure rejects checksum-only codes", () => {
+  // 仅最后一位校验码正确、组织机构代码校验位错误
+  const base17 = "91110101ABCDEFGH1";
+  const alphabet = CREDIT_CODE_ALPHABET;
+  const weights = [1, 3, 9, 27, 19, 26, 16, 17, 20, 29, 25, 13, 8, 24, 10, 30, 28];
+  let sum = 0;
+  for (let i = 0; i < 17; i += 1) sum += alphabet.indexOf(base17[i]) * weights[i];
+  const code = base17 + alphabet[(31 - (sum % 31)) % 31];
+  assert.equal(validateUnifiedSocialCreditCode(code), true);
+  assert.equal(validateUnifiedSocialCreditCodeStructure(code), false);
 });
 
 test("generateChineseName returns a compact Chinese full name", () => {
@@ -115,27 +147,27 @@ test("generateMobileNumber returns a mainland mobile number", () => {
   assert.match(mobile, /^1[3-9]\d{9}$/);
 });
 
-test("generateEmailAddress returns a common email shape", () => {
+test("generateEmailAddress only uses reserved, undeliverable domains", () => {
   const email = generateEmailAddress(createRng([0.07, 0.18, 0.29, 0.41, 0.55, 0.68, 0.82]));
 
-  assert.match(email, /^[a-z][a-z0-9]{4,10}@(qq\.com|163\.com|gmail\.com|outlook\.com)$/);
+  assert.match(email, /^[a-z][a-z0-9]{4,10}@(example\.com|example\.org|example\.net|test\.example)$/);
 });
 
 test("generateLandlineNumber returns a mainland landline number", () => {
   const landline = generateLandlineNumber(createRng([0.09, 0.22, 0.37, 0.44, 0.58, 0.63, 0.79, 0.91]));
 
-  assert.match(landline, /^0\d{2,3}-\d{7,8}$/);
+  assert.match(landline, /^0\d{2,3}-[2-8]\d{6,7}$/);
 });
 
 test("generateAddress returns a constrained Chinese address format", () => {
   const address = generateAddress(createRng([0.03, 0.16, 0.28, 0.35, 0.47, 0.59, 0.66, 0.74, 0.83, 0.95]));
 
-  assert.match(address, /^[\u4e00-\u9fa5]{2,6}路\d{1,3}号[\u4e00-\u9fa5]{2,6}小区\d{1,2}栋\d{1,2}单元\d{2,4}室$/);
-  assert.equal(address.length >= 8 && address.length <= 30, true);
+  assert.match(address, /^[\u4e00-\u9fa5]{5,16}[\u4e00-\u9fa5]{2,6}路\d{1,3}号[\u4e00-\u9fa5]{2,6}小区\d{1,2}栋\d{1,2}单元\d{2,4}室$/);
+  assert.equal(address.length >= 8 && address.length <= 45, true);
 });
 
 test("generatePostalCode returns a six digit postal code", () => {
-  assert.match(generatePostalCode(createRng([0.42])), /^[1-9]\d{5}$/);
+  assert.match(generatePostalCode(createRng([0.42])), /^\d{6}$/);
 });
 
 test("generateProfile returns all fixed fields and formatProfileForCopy keeps stable order", () => {
@@ -149,11 +181,11 @@ test("generateProfile returns all fixed fields and formatProfileForCopy keeps st
   assert.match(profile.account, /^\d{6,12}$/);
   assert.match(profile.fullName, /^[\u4e00-\u9fa5]{2,3}$/);
   assert.match(profile.mobile, /^1[3-9]\d{9}$/);
-  assert.match(profile.email, /^[a-z][a-z0-9]{4,10}@(qq\.com|163\.com|gmail\.com|outlook\.com)$/);
-  assert.match(profile.landline, /^0\d{2,3}-\d{7,8}$/);
-  assert.match(profile.address, /^[\u4e00-\u9fa5]{2,6}路\d{1,3}号[\u4e00-\u9fa5]{2,6}小区\d{1,2}栋\d{1,2}单元\d{2,4}室$/);
-  assert.equal(profile.address.length >= 8 && profile.address.length <= 30, true);
-  assert.match(profile.postalCode, /^[1-9]\d{5}$/);
+  assert.match(profile.email, /^[a-z][a-z0-9]{4,10}@(example\.com|example\.org|example\.net|test\.example)$/);
+  assert.match(profile.landline, /^0\d{2,3}-[2-8]\d{6,7}$/);
+  assert.match(profile.address, /^[\u4e00-\u9fa5]{5,16}[\u4e00-\u9fa5]{2,6}路\d{1,3}号[\u4e00-\u9fa5]{2,6}小区\d{1,2}栋\d{1,2}单元\d{2,4}室$/);
+  assert.equal(profile.address.length >= 8 && profile.address.length <= 45, true);
+  assert.match(profile.postalCode, /^\d{6}$/);
 
   const formatted = formatProfileForCopy(profile);
   const lines = formatted.split("\n");
@@ -183,13 +215,46 @@ test("generateFieldValue regenerates only the requested field shape", () => {
   const postalCode = generateFieldValue("postalCode", createRng([0.42]));
 
   assert.match(mobile, /^1[3-9]\d{9}$/);
-  assert.match(email, /^[a-z][a-z0-9]{4,10}@(qq\.com|163\.com|gmail\.com|outlook\.com)$/);
-  assert.match(landline, /^0\d{2,3}-\d{7,8}$/);
+  assert.match(email, /^[a-z][a-z0-9]{4,10}@(example\.com|example\.org|example\.net|test\.example)$/);
+  assert.match(landline, /^0\d{2,3}-[2-8]\d{6,7}$/);
   assert.match(account, /^\d{6,12}$/);
-  assert.match(address, /^[\u4e00-\u9fa5]{2,6}路\d{1,3}号[\u4e00-\u9fa5]{2,6}小区\d{1,2}栋\d{1,2}单元\d{2,4}室$/);
+  assert.match(address, /^[\u4e00-\u9fa5]{5,16}[\u4e00-\u9fa5]{2,6}路\d{1,3}号[\u4e00-\u9fa5]{2,6}小区\d{1,2}栋\d{1,2}单元\d{2,4}室$/);
   assert.equal(validateChineseIdNumber(idNumber), true);
   assert.equal(validateUnifiedSocialCreditCode(creditCode), true);
   assert.match(companyName, /^[\u4e00-\u9fa5]{4,}(有限责任公司|有限公司|集团有限公司|科技有限公司)$/);
-  assert.match(postalCode, /^[1-9]\d{5}$/);
+  assert.match(postalCode, /^\d{6}$/);
   assert.equal(generateFieldValue("unknown"), "");
+});
+
+test("generateProfile keeps region-linked fields consistent", () => {
+  for (let i = 0; i < 100; i += 1) {
+    const profile = generateProfile();
+    const region = REGIONS.find((item) => item.code === profile.idNumber.slice(0, 6));
+    assert.ok(region, profile.idNumber);
+    assert.equal(profile.creditCode.slice(2, 8), region.code);
+    assert.equal(profile.address.startsWith(region.province + region.city + region.district), true, profile.address);
+    assert.equal(profile.postalCode, region.postalCode);
+    assert.equal(profile.landline.startsWith(region.areaCode + "-"), true, profile.landline);
+  }
+});
+
+test("generateFieldValue keeps region of the given profile when regenerating one field", () => {
+  const profile = generateProfile();
+  const region = inferRegionFromProfile(profile);
+  for (let i = 0; i < 20; i += 1) {
+    assert.equal(generateFieldValue("idNumber", undefined, profile).slice(0, 6), region.code);
+    assert.equal(generateFieldValue("creditCode", undefined, profile).slice(2, 8), region.code);
+    assert.equal(generateFieldValue("postalCode", undefined, profile), region.postalCode);
+    assert.equal(generateFieldValue("landline", undefined, profile).startsWith(region.areaCode + "-"), true);
+    assert.equal(generateFieldValue("address", undefined, profile).startsWith(region.province + region.city + region.district), true);
+  }
+});
+
+test("inferRegionFromProfile falls back through address, postal code and landline", () => {
+  const region = REGIONS.find((item) => item.code === "330106");
+  assert.equal(inferRegionFromProfile({ address: "浙江省杭州市西湖区文昌路1号" }), region);
+  assert.equal(inferRegionFromProfile({ postalCode: "310000" }), region);
+  assert.equal(inferRegionFromProfile({ landline: "0571-88886666" }), region);
+  assert.equal(inferRegionFromProfile({ idNumber: "999999199001011234" }), null);
+  assert.equal(inferRegionFromProfile(null), null);
 });
