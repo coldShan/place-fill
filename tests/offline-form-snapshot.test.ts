@@ -263,9 +263,9 @@ test("offline field snapshot numbers duplicate fingerprints and only measures ma
   const second = createElement({ attributes: { name: "mobile" }, getClientRects: countRects });
   const document = createDocument([...others, hiddenDuplicate, first, second]);
 
-  assert.equal(buildOfflineFormFieldSnapshot(first, { document })?.fingerprint.endsWith("name=mobile&autocomplete=&placeholder=&aria=&labels="), true);
+  assert.equal(buildOfflineFormFieldSnapshot(first as unknown as Element, { document })?.fingerprint.endsWith("name=mobile&autocomplete=&placeholder=&aria=&labels="), true);
   rectCalls = 0;
-  const secondSnapshot = buildOfflineFormFieldSnapshot(second, { document });
+  const secondSnapshot = buildOfflineFormFieldSnapshot(second as unknown as Element, { document });
   assert.equal(secondSnapshot?.fingerprint.endsWith("#2"), true);
   // 自身一次 + 两个同指纹的候选；其他 50 个不同指纹的输入框不做可见性计算
   assert.equal(rectCalls, 3);
