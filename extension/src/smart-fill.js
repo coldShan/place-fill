@@ -52,13 +52,15 @@
     },
     {
       fieldKey: "bankCard",
-      exact: ["bankcard", "bankcardno", "cardno", "cardnumber", "debitcard", "yinhangkahao", "yhk", "yhkh"],
-      patterns: [/银行卡/u, /卡号/u, /bank\s*card/i, /\bcard\s*(?:no|number)?\b/i]
+      exact: ["bankcard", "bankcardno", "cardno", "cardnumber", "debitcard", "yinhangkahao", "yhk", "yhkh", "bankaccount", "bankaccountno", "bankaccountnumber", "bankacct", "bankacctno", "yinhangzhanghao", "yhzh", "kaihuzhanghao", "khzh"],
+      patterns: [/银行卡/u, /卡号/u, /银行账[号户]/u, /开户账[号户]/u, /对公账[号户]/u, /收款账[号户]/u, /bank\s*card/i, /bank[\s_-]*(?:account|acct)/i, /\bcard\s*(?:no|number)?\b/i]
     },
     {
       fieldKey: "account",
       exact: ["account", "accountname", "accountno", "accountnumber", "loginaccount", "loginname", "userid", "useraccount", "username", "zhanghao", "zh"],
-      patterns: [/账号/u, /账户/u, /登录账号/u, /\baccount\b/i, /\buser[\s_-]*name\b/i, /\blogin[\s_-]*(?:account|name|id)?\b/i]
+      patterns: [/账号/u, /账户/u, /登录账号/u, /用户名/u, /\baccount\b/i, /\buser[\s_-]*name\b/i, /\blogin[\s_-]*(?:account|name|id)?\b/i],
+      // 银行、开户、收款语境下的“账号”是银行账号，交给 bankCard
+      excludes: [/银行|开户|对公|收款|bank/i]
     },
     {
       fieldKey: "mobile",
@@ -398,6 +400,9 @@
     let bestScore = 0;
     hintGroups.forEach(function (group) {
       group.values.forEach(function (hint) {
+        if (Array.isArray(matcher.excludes) && matcher.excludes.some(function (pattern) {
+          return pattern.test(String(hint || ""));
+        })) return;
         const normalizedHint = normalizeText(hint);
         if (normalizedHint && matcher.exact.includes(normalizedHint)) {
           bestScore = Math.max(bestScore, group.weight + 20);

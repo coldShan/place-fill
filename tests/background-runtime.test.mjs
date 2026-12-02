@@ -1255,3 +1255,52 @@ test("storage changes queue the migration only for legacy-shaped values", async 
   await harness.settle();
   assert.equal(calls, 1);
 });
+
+test("background only opens update links inside the place-fill repository", () => {
+  let onMessageListener = null;
+  const createdUrls = [];
+  const chrome = {
+    action: { onClicked: createEvent() },
+    contextMenus: { create() {}, onClicked: createEvent(), removeAll(callback) { if (callback) callback(); }, update(_id, _props, callback) { if (callback) callback(); } },
+    runtime: {
+      getManifest() { return { version: "0.9.9" }; },
+      lastError: null,
+      onInstalled: createEvent(),
+      onMessage: { addListener(listener) { onMessageListener = listener; } },
+      onStartup: createEvent()
+    },
+    storage: { local: { get(_keys, callback) { callback({}); } }, onChanged: createEvent() },
+    tabs: {
+      create(props) { createdUrls.push(props.url); },
+      get(_tabId, callback) { callback({ id: 1, url: "https://example.com/" }); },
+      onActivated: createEvent(),
+      onUpdated: createEvent(),
+      query(_queryInfo, callback) { callback([]); },
+      sendMessage() {}
+    }
+  };
+  vm.runInNewContext(script, {
+    URL,
+    chrome,
+    console,
+    fetch() { throw new Error("not used"); },
+    globalThis: {},
+    importScripts() {}
+  });
+
+  const responses = [];
+  const send = (message) => onMessageListener(message, {}, (response) => responses.push(response));
+  send({ type: "download-extension-update", url: "https://github.com/coldShan/place-fill/releases/download/v1.0.0/place-fill-v1.0.0.zip" });
+  send({ type: "download-extension-update", url: "https://evil.example/place-fill.zip" });
+  send({ type: "download-extension-update", url: "https://github.com/coldShan/place-fill-fake/releases" });
+  send({ type: "download-extension-update", url: "javascript:alert(1)" });
+  send({ type: "open-extension-release-page", url: "https://evil.example/" });
+  send({ type: "open-extension-release-page", url: "https://github.com/coldShan/place-fill/releases/tag/v1.0.0" });
+
+  assert.deepEqual(createdUrls, [
+    "https://github.com/coldShan/place-fill/releases/download/v1.0.0/place-fill-v1.0.0.zip",
+    "https://github.com/coldShan/place-fill/releases",
+    "https://github.com/coldShan/place-fill/releases/tag/v1.0.0"
+  ]);
+  assert.deepEqual(responses.map((response) => response.ok), [true, false, false, false, true, true]);
+});

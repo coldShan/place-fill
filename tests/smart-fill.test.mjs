@@ -117,6 +117,17 @@ test("smart fill infers phone, id card, name, bank card and credit code from com
   assert.equal(inferFieldKeyForSmartFill(createElement({ placeholder: "请输入邮政编码" })), "postalCode");
 });
 
+test("smart fill treats bank account wording as bank card, not login account", () => {
+  assert.equal(inferFieldKeyForSmartFill(createElement({ placeholder: "请输入银行账号" })), "bankCard");
+  assert.equal(inferFieldKeyForSmartFill(createElement({ ariaLabel: "开户账号" })), "bankCard");
+  assert.equal(inferFieldKeyForSmartFill(createElement({ ariaLabel: "对公账户" })), "bankCard");
+  assert.equal(inferFieldKeyForSmartFill(createElement({ ariaLabel: "收款账号" })), "bankCard");
+  assert.equal(inferFieldKeyForSmartFill(createElement({ name: "bank_account_no" })), "bankCard");
+  assert.equal(inferFieldKeyForSmartFill(createElement({ name: "accountNo", labels: [{ textContent: "银行账号" }] })), "bankCard");
+  assert.equal(inferFieldKeyForSmartFill(createElement({ placeholder: "请输入登录账号" })), "account");
+  assert.equal(inferFieldKeyForSmartFill(createElement({ placeholder: "请输入用户名" })), "account");
+});
+
 test("smart fill uses autocomplete hints before generic text matches", () => {
   assert.equal(inferFieldKeyForSmartFill(createElement({ autocomplete: "tel", name: "contact" })), "mobile");
   assert.equal(inferFieldKeyForSmartFill(createElement({ autocomplete: "name", id: "user-profile" })), "fullName");

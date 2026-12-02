@@ -469,6 +469,19 @@ function compareVersions(left, right) {
   return 0;
 }
 
+// 更新相关的链接来自内容脚本消息，只放行本项目 GitHub 仓库下的 https 地址
+function isRepositoryUrl(url) {
+  try {
+    const parsed = new URL(String(url || ""));
+    return parsed.protocol === "https:" &&
+      parsed.hostname === "github.com" &&
+      !parsed.username && !parsed.password && !parsed.port &&
+      (parsed.pathname === "/coldShan/place-fill" || parsed.pathname.startsWith("/coldShan/place-fill/"));
+  } catch (_) {
+    return false;
+  }
+}
+
 function openExtensionPage(url) {
   if (!url || !chrome.tabs || typeof chrome.tabs.create !== "function") return;
   chrome.tabs.create({ url: url });
@@ -1115,11 +1128,15 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
     return true;
   }
   if (message.type === "open-extension-release-page") {
-    openExtensionPage(message.url || RELEASES_URL);
+    openExtensionPage(isRepositoryUrl(message.url) ? message.url : RELEASES_URL);
     sendResponse({ ok: true });
     return;
   }
   if (message.type === "download-extension-update") {
+    if (!isRepositoryUrl(message.url)) {
+      sendResponse({ ok: false, error: "下载地址不属于 place-fill 仓库" });
+      return;
+    }
     openExtensionPage(message.url);
     sendResponse({ ok: true });
     return;
