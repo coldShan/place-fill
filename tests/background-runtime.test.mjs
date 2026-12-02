@@ -1279,14 +1279,20 @@ test("background only opens update links inside the place-fill repository", () =
       sendMessage() {}
     }
   };
-  vm.runInNewContext(script, {
+  const sandbox = {
     URL,
     chrome,
     console,
-    fetch() { throw new Error("not used"); },
-    globalThis: {},
-    importScripts() {}
-  });
+    fetch() { throw new Error("not used"); }
+  };
+  sandbox.globalThis = sandbox;
+  sandbox.importScripts = function (...paths) {
+    if (paths.includes("src/extension-update.js")) {
+      vm.runInContext(readFileSync(join(extensionRoot, "src/extension-update.js"), "utf8"), sandbox);
+    }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(script, sandbox);
 
   const responses = [];
   const send = (message) => onMessageListener(message, {}, (response) => responses.push(response));
@@ -1303,4 +1309,47 @@ test("background only opens update links inside the place-fill repository", () =
     "https://github.com/coldShan/place-fill/releases/tag/v1.0.0"
   ]);
   assert.deepEqual(responses.map((response) => response.ok), [true, false, false, false, true, true]);
+});
+
+test("background answers update checks even when the request fails", async () => {
+  let onMessageListener = null;
+  const chrome = {
+    action: { onClicked: createEvent() },
+    contextMenus: { create() {}, onClicked: createEvent(), removeAll(callback) { if (callback) callback(); }, update(_id, _props, callback) { if (callback) callback(); } },
+    runtime: {
+      getManifest() { return { version: "0.9.9" }; },
+      lastError: null,
+      onInstalled: createEvent(),
+      onMessage: { addListener(listener) { onMessageListener = listener; } },
+      onStartup: createEvent()
+    },
+    storage: { local: { get(_keys, callback) { callback({}); } }, onChanged: createEvent() },
+    tabs: { get() {}, onActivated: createEvent(), onUpdated: createEvent(), query(_info, callback) { callback([]); }, sendMessage() {} }
+  };
+  const fetchThis = [];
+  const sandbox = {
+    URL,
+    chrome,
+    console,
+    fetch() {
+      fetchThis.push(this);
+      return Promise.reject(new Error("offline"));
+    }
+  };
+  sandbox.globalThis = sandbox;
+  sandbox.importScripts = function (...paths) {
+    if (paths.includes("src/extension-update.js")) {
+      vm.runInContext(readFileSync(join(extensionRoot, "src/extension-update.js"), "utf8"), sandbox);
+    }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(script, sandbox);
+
+  const response = await new Promise((resolve) => {
+    assert.equal(onMessageListener({ type: "check-extension-update" }, {}, resolve), true);
+  });
+  assert.equal(response.error, "offline");
+  assert.equal(response.currentVersion, "0.9.9");
+  assert.equal(response.hasUpdate, false);
+  assert.equal(fetchThis.length, 1);
 });

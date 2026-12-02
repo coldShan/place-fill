@@ -15,7 +15,8 @@ const backgroundImports = [
   "src/site-feature-toggle.js",
   "src/ai-recognition.js",
   "src/smart-fill.js",
-  "src/storage-mirror.js"
+  "src/storage-mirror.js",
+  "src/extension-update.js"
 ];
 const localAnnotationFileSupported = getChromeMajorVersion() >= 122;
 if (localAnnotationFileSupported) backgroundImports.push("src/local-annotation-file.js");
@@ -34,9 +35,23 @@ const MENU_FIELD_PREFIX = "ctdp-manual-annotation:";
 const MENU_NONE_ID = "ctdp-manual-annotation:none";
 const MENU_CLEAR_ID = "ctdp-manual-annotation:clear";
 const MENU_FAVORITE_ID = "ctdp-add-current-page-favorite";
+const extensionUpdateApi = globalThis.ChromeTestDataExtensionUpdate;
 const REPOSITORY_URL = "https://github.com/coldShan/place-fill";
 const RELEASES_URL = REPOSITORY_URL + "/releases";
-const LATEST_RELEASE_API_URL = "https://api.github.com/repos/coldShan/place-fill/releases/latest";
+
+function isRepositoryUrl(url) {
+  return !!(extensionUpdateApi && extensionUpdateApi.isRepositoryUrl(url));
+}
+
+function checkExtensionUpdate() {
+  if (!extensionUpdateApi) return Promise.reject(new Error("更新检查不可用"));
+  return extensionUpdateApi.checkExtensionUpdate({
+    currentVersion: chrome.runtime.getManifest().version,
+    fetchFn: function (url, init) {
+      return fetch(url, init);
+    }
+  });
+}
 const BACKUP_REMINDER_ALARM_NAME = "weekly-backup-reminder";
 const BACKUP_REMINDER_MESSAGE = "该备份数据啦！";
 const BACKUP_REMINDER_PENDING_KEY = "ctdp.backupReminderPendingAt.v1";
@@ -442,46 +457,6 @@ function showBackupReminder() {
   });
 }
 
-function normalizeVersion(version) {
-  return String(version || "")
-    .trim()
-    .replace(/^v/i, "");
-}
-
-function compareVersions(left, right) {
-  const leftParts = normalizeVersion(left)
-    .split(".")
-    .map(function (part) {
-      return Number.parseInt(part, 10) || 0;
-    });
-  const rightParts = normalizeVersion(right)
-    .split(".")
-    .map(function (part) {
-      return Number.parseInt(part, 10) || 0;
-    });
-  const maxLength = Math.max(leftParts.length, rightParts.length);
-  for (let index = 0; index < maxLength; index += 1) {
-    const leftPart = leftParts[index] || 0;
-    const rightPart = rightParts[index] || 0;
-    if (leftPart > rightPart) return 1;
-    if (leftPart < rightPart) return -1;
-  }
-  return 0;
-}
-
-// 更新相关的链接来自内容脚本消息，只放行本项目 GitHub 仓库下的 https 地址
-function isRepositoryUrl(url) {
-  try {
-    const parsed = new URL(String(url || ""));
-    return parsed.protocol === "https:" &&
-      parsed.hostname === "github.com" &&
-      !parsed.username && !parsed.password && !parsed.port &&
-      (parsed.pathname === "/coldShan/place-fill" || parsed.pathname.startsWith("/coldShan/place-fill/"));
-  } catch (_) {
-    return false;
-  }
-}
-
 function openExtensionPage(url) {
   if (!url || !chrome.tabs || typeof chrome.tabs.create !== "function") return;
   chrome.tabs.create({ url: url });
@@ -528,39 +503,6 @@ function prepareLocalAnnotationOverrides() {
     localAnnotationPreparePromise = null;
   });
   return localAnnotationPreparePromise;
-}
-
-async function checkExtensionUpdate() {
-  const currentVersion = normalizeVersion(chrome.runtime.getManifest().version);
-  const response = await fetch(LATEST_RELEASE_API_URL, {
-    headers: {
-      Accept: "application/vnd.github+json"
-    }
-  });
-  if (response.status === 404) {
-    return {
-      currentVersion,
-      hasUpdate: false,
-      latestVersion: "",
-      releaseUrl: RELEASES_URL,
-      noReleases: true
-    };
-  }
-  if (!response.ok) throw new Error(`检查更新失败（HTTP ${response.status}）`);
-  const payload = await response.json();
-  const latestVersion = normalizeVersion(payload && (payload.tag_name || payload.name));
-  if (!latestVersion) throw new Error("未找到可用版本信息");
-  const assets = Array.isArray(payload && payload.assets) ? payload.assets : [];
-  const zipAsset = assets.find(function (asset) {
-    return asset && typeof asset.name === "string" && asset.name.endsWith(".zip");
-  });
-  return {
-    currentVersion,
-    hasUpdate: compareVersions(latestVersion, currentVersion) > 0,
-    latestVersion,
-    releaseUrl: payload && payload.html_url ? payload.html_url : RELEASES_URL,
-    downloadUrl: zipAsset && zipAsset.browser_download_url ? zipAsset.browser_download_url : ""
-  };
 }
 
 function isSiteFeatureEnabledForScope(scope) {
@@ -1162,7 +1104,7 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
       })
       .catch(function (error) {
         sendResponse({
-          currentVersion: normalizeVersion(chrome.runtime.getManifest().version),
+          currentVersion: String(chrome.runtime.getManifest().version || "").replace(/^v/i, ""),
           error: error && error.message ? error.message : "检查更新失败",
           hasUpdate: false,
           latestVersion: "",

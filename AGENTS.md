@@ -155,8 +155,9 @@ Chrome injects only a small bootstrap into every frame (`manifest.json` `content
 4. `src/ai-recognition.js`
 5. `src/smart-fill.js`
 6. `src/storage-mirror.js`
-7. `src/local-annotation-file.js` (only on Chrome `122+`)
-8. `generated/data-manager-bridge.js`
+7. `src/extension-update.js` (GitHub latest-release check and the repository-only update URL whitelist)
+8. `src/local-annotation-file.js` (only on Chrome `122+`)
+9. `generated/data-manager-bridge.js`
 
 When adding a background dependency, keep this list, `tests/background-runtime.test.mjs`, and Chrome 109 compatibility in mind.
 
