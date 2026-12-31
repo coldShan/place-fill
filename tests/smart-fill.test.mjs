@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import smartFillPkg from "../extension/src/smart-fill.js";
 import fieldMetaPkg from "../extension/src/field-meta.js";
 
@@ -306,6 +307,58 @@ test("smart fill recognizes a field from the nearest form-item label when for an
   });
 
   assert.equal(inferFieldKeyForSmartFill(input, createEnv({ elements: [input] })), "fullName");
+});
+
+test("smart fill recognizes common Chinese field labels", () => {
+  const fixture = JSON.parse(readFileSync(new URL("./fixtures/field-labels.json", import.meta.url), "utf8"));
+  assert.deepEqual(Object.keys(fixture).filter((key) => key !== "none").sort(), getFieldKeys().slice().sort());
+  const mistakes = Object.entries(fixture).flatMap(([fieldKey, labels]) => labels.map((label) => {
+    const actual = inferLocalFieldKeyForSmartFill(createElement({ id: "field1", labels: [{ textContent: label }] })) || "none";
+    return actual === fieldKey ? "" : `${label}: expected ${fieldKey}, got ${actual}`;
+  })).filter(Boolean);
+  assert.deepEqual(mistakes, []);
+});
+
+test("smart fill does not let a generic name attribute turn a labelled non-person field into a name", () => {
+  assert.equal(inferFieldKeyForSmartFill(createElement({ name: "name", labels: [{ textContent: "项目名称" }] })), null);
+  assert.equal(inferFieldKeyForSmartFill(createElement({ name: "name", labels: [{ textContent: "公司名称" }] })), "companyName");
+  assert.equal(inferFieldKeyForSmartFill(createElement({ name: "name", labels: [{ textContent: "姓名" }] })), "fullName");
+  assert.equal(inferFieldKeyForSmartFill(createElement({ name: "mobile", labels: [{ textContent: "手机验证码" }] })), null);
+  assert.equal(inferFieldKeyForSmartFill(createElement({ placeholder: "用于接收验证码", labels: [{ textContent: "手机号" }] })), "mobile");
+});
+
+test("smart fill ignores surrounding text when the field has its own label", () => {
+  function createSectionInput(headingText, props) {
+    const heading = { tagName: "H3", textContent: headingText };
+    const section = {
+      tagName: "FORM",
+      querySelector(selector) {
+        return selector === 'h1, h2, h3, h4, h5, h6, [role="heading"]' ? heading : null;
+      }
+    };
+    return createElement({
+      name: "field1",
+      closest(selector) {
+        return selector === 'section, article, main, form, [role="form"]' ? section : null;
+      },
+      ...props
+    });
+  }
+  const infer = (input) => inferFieldKeyForSmartFill(input, createEnv({ elements: [input] }));
+
+  assert.equal(infer(createSectionInput("联系人信息", { labels: [{ textContent: "备注" }] })), null);
+  assert.equal(infer(createSectionInput("手机号登录", { labels: [{ textContent: "验证码" }] })), null);
+  assert.equal(infer(createSectionInput("基本信息", {
+    labels: [{ textContent: "备注" }],
+    nextElementSibling: { tagName: "SPAN", textContent: "可填写联系人手机号" }
+  })), null);
+  // 没有自己的标签时仍然参考标题和相邻文字
+  assert.equal(infer(createSectionInput("联系人信息")), "fullName");
+  assert.equal(infer(createSectionInput("基本信息", {
+    previousElementSibling: { tagName: "SPAN", textContent: "收货人：" }
+  })), "fullName");
+  // 「供应商」这类词只认字段自身名称，出现在标题里不算
+  assert.equal(infer(createSectionInput("供应商")), null);
 });
 
 test("smart fill returns null for unsupported or ambiguous fields", () => {

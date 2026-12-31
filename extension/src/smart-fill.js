@@ -39,48 +39,70 @@
 
   const offlineFormSnapshotApi = getOfflineFormSnapshotApi();
 
+  // exact：去掉空格和分隔符后与属性名或标签全等
+  // patterns：在任意提示文本中出现即命中
+  // labels：只匹配去掉「请输入」、括号说明等修饰后的字段自身名称，用于「法人」「供应商」这类
+  //         放在标题或说明里就不再代表字段含义的词
+  // 同分时排在前面的优先
   const FIELD_MATCHERS = [
     {
+      // 字面上接近可填字段、实际不是的内容；命中后按「未识别」处理
+      fieldKey: null,
+      exact: ["captcha", "verifycode", "verificationcode", "vcode", "smscode", "yanzhengma", "yzm", "ip", "ipaddr", "ipaddress", "macaddr", "macaddress"],
+      patterns: [
+        /验证码|校验码|动态码/u,
+        /(?:IP|MAC|URL|网站?|网页|主页|网关|链接|接口|服务器|图片|文件|下载|回调)\s*地址/iu,
+        // 「项目名称」「商品名称」等不是人名，避免被 name="name" 带偏
+        /^(?!.*姓名).*(?<!公司|企业|单位|机构|组织|集团|厂商|商户|商家|主体|供应商|客户|开户|账户|用户|联系人)名称/u,
+        /(?:医保|社保|就诊|会员|校园|学生|门禁|储值|购物|加油|SIM)卡号?/iu
+      ],
+      // 「身份证有效期」「手机运营商」等说的是附属信息，不是号码本身
+      labels: [/(?:有效期|期限|日期|时间|金额|费用|类型|类别|状态|照片|图片|附件|扫描件|复印件|区号|运营商|机关|称谓|标签|备注|说明)$/u]
+    },
+    {
       fieldKey: "creditCode",
-      exact: ["uscc", "creditcode", "socialcreditcode", "unifiedsocialcreditcode", "tongyishehuixinyongdaima", "tyshxydm"],
-      patterns: [/统一社会信用代码/u, /社会信用代码/u, /credit\s*code/i, /\buscc\b/i, /social\s*credit/i]
+      exact: ["uscc", "creditcode", "socialcreditcode", "unifiedsocialcreditcode", "tongyishehuixinyongdaima", "tyshxydm", "taxno", "taxnumber", "taxid", "taxpayerid", "taxpayerno", "businesslicenseno", "shuihao", "nsrsbh", "yyzzh"],
+      patterns: [/信用代码/u, /税号/u, /纳税人?识别[号码]/u, /税务登记证?号/u, /营业执照(?:注册)?(?:号|编号)/u, /credit\s*code/i, /\buscc\b/i, /social\s*credit/i]
     },
     {
       fieldKey: "idNumber",
       exact: ["idcard", "idnumber", "idno", "identityno", "certno", "certnumber", "shenfenzheng", "shenfenzhenghao", "shenfenzhenghaoma", "sfz", "sfzh", "zjhm"],
-      patterns: [/身份证/u, /证件号/u, /identity/i, /id[\s_-]*card/i, /id[\s_-]*no/i, /cert/i]
+      patterns: [/身份证/u, /身份号码/u, /证件号/u, /identity/i, /id[\s_-]*card/i, /id[\s_-]*no/i, /cert/i]
     },
     {
       fieldKey: "bankCard",
       exact: ["bankcard", "bankcardno", "cardno", "cardnumber", "debitcard", "yinhangkahao", "yhk", "yhkh", "bankaccount", "bankaccountno", "bankaccountnumber", "bankacct", "bankacctno", "yinhangzhanghao", "yhzh", "kaihuzhanghao", "khzh"],
-      patterns: [/银行卡/u, /卡号/u, /银行账[号户]/u, /开户账[号户]/u, /对公账[号户]/u, /收款账[号户]/u, /bank\s*card/i, /bank[\s_-]*(?:account|acct)/i, /\bcard\s*(?:no|number)?\b/i]
+      patterns: [/银行卡/u, /卡号/u, /银行账[号户]/u, /开户账[号户]/u, /对公账[号户]/u, /(?:收款|付款)[人方]?账[号户]/u, /bank\s*card/i, /bank[\s_-]*(?:account|acct)/i, /\bcard\s*(?:no|number)?\b/i]
     },
     {
       fieldKey: "account",
-      exact: ["account", "accountname", "accountno", "accountnumber", "loginaccount", "loginname", "userid", "useraccount", "username", "zhanghao", "zh"],
-      patterns: [/账号/u, /账户/u, /登录账号/u, /用户名/u, /\baccount\b/i, /\buser[\s_-]*name\b/i, /\blogin[\s_-]*(?:account|name|id)?\b/i],
+      exact: ["account", "accountname", "accountno", "accountnumber", "loginaccount", "loginname", "userid", "useraccount", "username", "zhanghao", "zh", "loginid", "dengluming", "dlm"],
+      patterns: [/账号/u, /账户/u, /登录账号/u, /登录名/u, /用户名/u, /\baccount\b/i, /\buser[\s_-]*name\b/i, /\blogin[\s_-]*(?:account|name|id)?\b/i],
       // 银行、开户、收款语境下的“账号”是银行账号，交给 bankCard
-      excludes: [/银行|开户|对公|收款|bank/i]
+      excludes: [/银行|开户|对公|收款|付款|bank/i]
     },
     {
       fieldKey: "mobile",
-      exact: ["mobile", "mobilephone", "phone", "phonenumber", "telephone", "tel", "contactphone", "shouji", "shoujihao", "shoujihaoma", "sj", "sjh"],
-      patterns: [/手机号/u, /手机号码/u, /联系电话/u, /手机/u, /\bmobile\b/i, /\bphone\b/i, /\btel\b/i]
+      exact: ["mobile", "mobilephone", "phone", "phonenumber", "telephone", "tel", "contactphone", "contactnumber", "cellphone", "mobileno", "phoneno", "telno", "shouji", "shoujihao", "shoujihaoma", "sj", "sjh", "dianhua", "lianxidianhua", "lxdh", "lxfs"],
+      // 单说「电话」按手机号处理；固话和单位电话交给 landline
+      patterns: [/手机/u, /(?<!固定|办公|座机|公司|单位|企业)电话(?!区号|会议)/u, /\bmobile\b/i, /\bphone\b/i, /\btel\b/i],
+      labels: [/联系方式$/u]
     },
     {
       fieldKey: "email",
-      exact: ["email", "emailaddress", "mail", "mailbox", "youxiang", "yx"],
-      patterns: [/邮箱/u, /电子邮箱/u, /\be-?mail\b/i]
+      exact: ["email", "emailaddress", "mail", "mailbox", "youxiang", "yx", "dzyx", "dzyj"],
+      patterns: [/邮箱/u, /电子邮件(?!主题|标题|内容|模板)/u, /邮件地址/u, /\be-?mail\b/i]
     },
     {
       fieldKey: "landline",
       exact: ["landline", "fixedphone", "fixedtelephone", "officephone", "gudingdianhua", "zuoji", "gddh"],
-      patterns: [/固定电话/u, /座机/u, /办公电话/u, /\blandline\b/i, /\bfixed\s*(?:phone|telephone|line)\b/i, /\boffice\s*phone\b/i]
+      patterns: [/固定电话/u, /固话/u, /座机/u, /(?:办公|公司|单位|企业)电话/u, /\blandline\b/i, /\bfixed\s*(?:phone|telephone|line)\b/i, /\boffice\s*phone\b/i]
     },
     {
       fieldKey: "address",
-      exact: ["address", "detailaddress", "postaladdress", "shippingaddress", "contactaddress", "dizhi", "xxdz"],
-      patterns: [/地址/u, /开户地址/u, /\baddress\b/i]
+      exact: ["address", "detailaddress", "postaladdress", "shippingaddress", "contactaddress", "homeaddress", "companyaddress", "registeredaddress", "dizhi", "xxdz", "zhuzhi", "txdz", "zcdz"],
+      patterns: [/地址/u, /住址/u, /\baddress\b/i],
+      labels: [/(?:注册地|居住地|住所|经营场所|办公场所)$/u]
     },
     {
       fieldKey: "postalCode",
@@ -89,13 +111,21 @@
     },
     {
       fieldKey: "fullName",
-      exact: ["name", "fullname", "realname", "contactname", "xingming", "xm"],
-      patterns: [/姓名/u, /联系人/u, /真实姓名/u, /\bfull\s*name\b/i, /\breal\s*name\b/i, /\bname\b/i]
+      // name="name" 太常见，只按 patterns 计分，不能压过「公司名称」这类标签
+      exact: ["fullname", "realname", "contactname", "contactperson", "linkman", "legalperson", "legalrepresentative", "applicantname", "receivername", "consignee", "xingming", "xm", "lianxiren", "lxr", "fddbr", "jbr", "shr"],
+      patterns: [/姓名/u, /联系人(?!.*(?:职务|职位|部门|关系|类型|类别|编号))/u, /\bfull\s*name\b/i, /\breal\s*name\b/i, /\bname\b/i],
+      labels: [
+        // 「经办人」「收货人」等角色填人名；招投标和承发包的「人」通常是单位
+        /^(?!.*(?:机器人|是否|纳税人|投标人|招标人|中标人|采购人|发包人|承包人)).*人$/u,
+        /(?:法人代表|名字)$/u,
+        /^(?:银行|收款|付款)?户名$/u
+      ]
     },
     {
       fieldKey: "companyName",
-      exact: ["company", "companyname", "enterprisename", "firmname", "corporationname", "gongsimingcheng", "gsmc", "qiyemingcheng", "qymc"],
-      patterns: [/公司名称/u, /企业名称/u, /单位名称/u, /\bcompany\b/i, /\benterprise\b/i, /\bfirm\b/i, /corporation/i]
+      exact: ["company", "companyname", "enterprisename", "firmname", "corporationname", "suppliername", "vendorname", "unitname", "gongsimingcheng", "gsmc", "qiyemingcheng", "qymc", "dwmc", "gysmc"],
+      patterns: [/(?:公司|企业|单位|机构|组织|集团|厂商|商户|商家|主体|供应商|客户|开户)名称/u, /(?:公司|企业|单位)(?:全称|名$)/u, /(?:工作|就职|任职|所在)单位/u, /发票抬头/u, /\bcompany\b/i, /\benterprise\b/i, /\bfirm\b/i, /corporation/i],
+      labels: [/^(?:供应商|供货商|甲方|乙方|企业|开户名)$/u, /公司$/u, /(?:投标人|招标人|中标人|采购人|发包人|承包人)$/u]
     }
   ];
 
@@ -376,8 +406,21 @@
       .filter(Boolean);
   }
 
-  function createHintGroup(weight, values) {
+  // 去掉标签里的修饰，只留字段名称本身：「* 请输入法人（必填）：」→「法人」
+  function normalizeLabelText(value) {
+    return String(value || "")
+      .replace(/[（(【[][^）)】\]]*[）)】\]]/gu, "")
+      .replace(/[\s*＊:：。.…]+/gu, "")
+      .replace(/^请?(?:输入|填写|录入)(?:您的|你的)?/u, "");
+  }
+
+  // 权重不高于此值的提示来自字段周围（分组标题、相邻文字等），不是字段自身的属性
+  const SURROUNDING_HINT_MAX_WEIGHT = 45;
+
+  // isContext：标题、整段说明这类文字，不会是字段名称本身，不参与 matcher.labels 匹配
+  function createHintGroup(weight, values, isContext) {
     return {
+      isContext: isContext === true,
       weight,
       values: (Array.isArray(values) ? values : [values]).filter(Boolean)
     };
@@ -387,6 +430,9 @@
     if (!element) return [];
     const offlineField = getOfflineFormField(element, env);
     if (offlineField) {
+      // 字段有自己的标签时不再参考周围文字，否则「联系人信息」下的「备注」会被当成姓名
+      const hasOwnLabel = [offlineField.ariaLabel].concat(offlineField.labels || [], offlineField.labelledByTexts || [])
+        .some(function (text) { return normalizeLabelText(text) !== ""; });
       return [
         createHintGroup(110, offlineField.labels || []),
         createHintGroup(105, offlineField.labelledByTexts || []),
@@ -394,12 +440,12 @@
         createHintGroup(90, [offlineField.name, offlineField.id]),
         createHintGroup(75, offlineField.placeholder),
         createHintGroup(55, offlineField.tableHeaders || []),
-        createHintGroup(45, offlineField.fieldsetLegends || []),
-        createHintGroup(35, offlineField.sectionHeadings || []),
+        createHintGroup(45, offlineField.fieldsetLegends || [], true),
+        createHintGroup(35, offlineField.sectionHeadings || [], true),
         createHintGroup(30, offlineField.siblingTexts || []),
-        createHintGroup(20, offlineField.contextText)
+        createHintGroup(20, offlineField.contextText, true)
       ].filter(function (group) {
-        return group.values.length > 0;
+        return group.values.length > 0 && !(hasOwnLabel && group.weight <= SURROUNDING_HINT_MAX_WEIGHT);
       });
     }
 
@@ -427,7 +473,11 @@
           return pattern.test(String(hint || ""));
         })) return;
         const normalizedHint = normalizeText(hint);
-        if (normalizedHint && matcher.exact.includes(normalizedHint)) {
+        const labelText = matcher.labels && !group.isContext ? normalizeLabelText(hint) : "";
+        if (
+          (normalizedHint && matcher.exact.includes(normalizedHint)) ||
+          (labelText && matcher.labels.some(function (pattern) { return pattern.test(labelText); }))
+        ) {
           bestScore = Math.max(bestScore, group.weight + 20);
         }
         if (
