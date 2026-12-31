@@ -1,5 +1,6 @@
-onlyBuiltDependencies:
-  - esbuild
+# esbuild 不运行安装脚本也能正常构建，明确禁止；未列出的包默认也不允许运行。
+allowBuilds:
+  esbuild: false
 
 # 依赖发布满 14 天（20160 分钟）才能安装，间接依赖也算。
 # 修安全漏洞的更新可以例外：只把具体版本写进 minimumReleaseAgeExclude，例如 foo@1.2.3。
