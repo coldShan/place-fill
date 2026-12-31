@@ -5,12 +5,9 @@ import {
   decideScope,
   encodeHostname,
   getFallbackScope,
-  isGenericTitle,
-  parseScopeKey,
-  stableTitleSegment,
+  parseHostScope,
   type PageInfo,
   type SessionMarker,
-  type SystemAnomaly,
   type SystemEnvironment,
   type SystemProfile
 } from "./system-scope";
@@ -19,9 +16,7 @@ export const SYSTEM_PROFILES_STORAGE_KEY = "ctdp.systemProfiles.v1";
 export const SITE_FEATURE_STORAGE_KEY = "ctdp.siteFeatureEnabled.v1";
 
 export const OVERRIDES_STORAGE_KEY = "ctdp.smartFillOverrides.v1";
-const AI_MAPPINGS_STORAGE_KEY = "ctdp.aiFieldMappings.v1";
-const MAX_ANOMALIES = 20;
-const MAX_TITLE_TEXT_LENGTH = 200;
+export const AI_MAPPINGS_STORAGE_KEY = "ctdp.aiFieldMappings.v1";
 
 interface StorageAreaLike {
   get(keys: string[] | string, callback: (result: Record<string, unknown>) => void): void;
@@ -39,6 +34,8 @@ export interface ScopeResolution {
   fallbackScope: string;
   system: { id: string; name: string } | null;
   marker: SessionMarker | null;
+  /** Systems with identical environments for this page; the user has to pick one. */
+  candidates: { id: string; name: string }[];
 }
 
 function getStorageArea(env?: RegistryEnv): StorageAreaLike | null {
@@ -105,41 +102,22 @@ function normalizeEnvironment(raw: unknown): SystemEnvironment | null {
     port: text(record.port),
     query,
     lastPath: text(record.lastPath),
-    autoAdded: record.autoAdded === true,
     createdAt: Number(record.createdAt) || 0
   };
-}
-
-function normalizeAnomaly(raw: unknown): SystemAnomaly | null {
-  const record = asRecord(raw);
-  const titleSystemId = text(record.titleSystemId);
-  const url = text(record.url);
-  if (!titleSystemId || !url) return null;
-  return { titleSystemId, url, at: Number(record.at) || 0 };
 }
 
 export function normalizeSystemProfile(raw: unknown): SystemProfile | null {
   const record = asRecord(raw);
   const id = text(record.id).trim();
   if (!id) return null;
-  const environments = (Array.isArray(record.environments) ? record.environments : [])
-    .map(normalizeEnvironment)
-    .filter(function (item): item is SystemEnvironment {
-      return item !== null;
-    });
-  const anomalies = (Array.isArray(record.anomalies) ? record.anomalies : [])
-    .map(normalizeAnomaly)
-    .filter(function (item): item is SystemAnomaly {
-      return item !== null;
-    });
   return {
     id,
     name: text(record.name),
-    titles: (Array.isArray(record.titles) ? record.titles : []).filter(function (item): item is string {
-      return typeof item === "string";
-    }),
-    environments,
-    anomalies,
+    environments: (Array.isArray(record.environments) ? record.environments : [])
+      .map(normalizeEnvironment)
+      .filter(function (item): item is SystemEnvironment {
+        return item !== null;
+      }),
     createdAt: Number(record.createdAt) || 0,
     updatedAt: Number(record.updatedAt) || 0
   };
@@ -157,17 +135,35 @@ export async function writeSystems(systems: SystemProfile[], env?: RegistryEnv):
   await writeStorageValue(env, SYSTEM_PROFILES_STORAGE_KEY, systems);
 }
 
-export function validateSystems(systems: SystemProfile[]): { ok: true } | { ok: false; message: string } {
-  const owners = new Map<string, SystemProfile>();
-  for (const item of systems) {
-    for (const environment of item.environments) {
-      if (classifyHost(environment.hostname) === "local" || classifyHost(environment.hostname) === "none") continue;
-      const encoded = encodeHostname(environment.hostname);
-      const owner = owners.get(encoded);
-      if (owner && owner.id !== item.id) {
-        return { ok: false, message: environment.hostname + " 已属于系统「" + owner.name + "」" };
-      }
-      if (!owner) owners.set(encoded, item);
+function environmentKey(environment: SystemEnvironment): string {
+  const query = Object.keys(environment.query)
+    .sort()
+    .map(function (key) {
+      return [key, environment.query[key]];
+    });
+  return JSON.stringify([encodeHostname(environment.hostname), environment.port, environment.lastPath, query]);
+}
+
+/**
+ * Checks a system before it is saved. Two systems may not share an identical environment, except on local
+ * hosts: different projects take turns on the same local port, and such a tie is left to the user.
+ */
+export function validateSystem(
+  system: SystemProfile,
+  others: SystemProfile[]
+): { ok: true } | { ok: false; message: string } {
+  if (!system.name.trim()) return { ok: false, message: "请填写系统名称" };
+  for (const environment of system.environments) {
+    if (classifyHost(environment.hostname) === "local") continue;
+    const key = environmentKey(environment);
+    const owner = others.find(function (item) {
+      return item.environments.some(function (candidate) {
+        return environmentKey(candidate) === key;
+      });
+    });
+    if (owner) {
+      const host = environment.hostname + (environment.port ? ":" + environment.port : "");
+      return { ok: false, message: host + " 已属于系统「" + owner.name + "」，请用端口、末端 path 或标识参数区分" };
     }
   }
   return { ok: true };
@@ -179,7 +175,7 @@ function environmentFallbackScope(environment: SystemEnvironment): string {
 
 /**
  * Saves a system (new or edited). Every environment that was not part of the stored system adopts
- * its fallback scope's data, like recognition does when it creates or auto-joins a system.
+ * its fallback scope's data.
  */
 export async function saveSystem(system: SystemProfile, env?: RegistryEnv): Promise<{ ok: boolean; message?: string }> {
   const systems = await readSystems(env);
@@ -190,8 +186,7 @@ export async function saveSystem(system: SystemProfile, env?: RegistryEnv): Prom
   const others = systems.filter(function (item) {
     return item.id !== system.id;
   });
-  // The saved system is validated last so a conflict names the system that already owns the host.
-  const verdict = validateSystems(others.concat([system]));
+  const verdict = validateSystem(system, others);
   if (!verdict.ok) return { ok: false, message: verdict.message };
 
   const next = { ...system, updatedAt: currentTime(env) };
@@ -216,7 +211,8 @@ async function moveKeyPrefix(
   storageKey: string,
   fromScope: string,
   toScope: string,
-  env?: RegistryEnv
+  env: RegistryEnv | undefined,
+  keepSource: boolean
 ): Promise<void> {
   const stored = asRecord(await readStorageValue(env, storageKey));
   const fromPrefix = fromScope + "::";
@@ -228,9 +224,9 @@ async function moveKeyPrefix(
     if (key.startsWith(fromPrefix)) {
       moved[toPrefix + key.slice(fromPrefix.length)] = stored[key];
       changed = true;
-    } else {
-      next[key] = stored[key];
+      if (!keepSource) return;
     }
+    next[key] = stored[key];
   });
   if (!changed) return;
   Object.keys(moved).forEach(function (key) {
@@ -239,25 +235,40 @@ async function moveKeyPrefix(
   await writeStorageValue(env, storageKey, next);
 }
 
-async function moveToggle(fromScope: string, toScope: string, env?: RegistryEnv): Promise<void> {
+async function moveToggle(
+  fromScope: string,
+  toScope: string,
+  env: RegistryEnv | undefined,
+  keepSource: boolean
+): Promise<void> {
   const stored = asRecord(await readStorageValue(env, SITE_FEATURE_STORAGE_KEY));
   if (!recordHasOwn(stored, fromScope)) return;
   const next = { ...stored };
   if (!recordHasOwn(next, toScope)) next[toScope] = stored[fromScope];
-  delete next[fromScope];
+  if (!keepSource) delete next[fromScope];
   await writeStorageValue(env, SITE_FEATURE_STORAGE_KEY, next);
 }
 
-export async function moveScopeData(fromScope: string, toScope: string, env?: RegistryEnv): Promise<void> {
+/** Merges one scope's data into another; existing target entries win. `keepSource` copies instead. */
+export async function moveScopeData(
+  fromScope: string,
+  toScope: string,
+  env?: RegistryEnv,
+  keepSource = false
+): Promise<void> {
   if (!fromScope || !toScope || fromScope === toScope) return;
-  await moveScopeRecords(fromScope, toScope, env);
-  await moveKeyPrefix(OVERRIDES_STORAGE_KEY, fromScope, toScope, env);
-  await moveKeyPrefix(AI_MAPPINGS_STORAGE_KEY, fromScope, toScope, env);
-  await moveToggle(fromScope, toScope, env);
+  await moveScopeRecords(fromScope, toScope, env, keepSource);
+  await moveKeyPrefix(OVERRIDES_STORAGE_KEY, fromScope, toScope, env, keepSource);
+  await moveKeyPrefix(AI_MAPPINGS_STORAGE_KEY, fromScope, toScope, env, keepSource);
+  await moveToggle(fromScope, toScope, env, keepSource);
 }
 
 export async function deleteSystem(id: string, targetScope: string, env?: RegistryEnv): Promise<void> {
-  await moveScopeData(buildSystemScope(id), targetScope, env);
+  const systemScope = buildSystemScope(id);
+  const enabled = await readScopeEnabled(systemScope, env);
+  await moveScopeData(systemScope, targetScope, env);
+  // The target's own switch was pinned off when the system adopted it; an enabled system stays enabled.
+  if (enabled) await writeScopeEnabled(targetScope, true, env);
   const systems = await readSystems(env);
   await writeSystems(
     systems.filter(function (item) {
@@ -267,25 +278,28 @@ export async function deleteSystem(id: string, targetScope: string, env?: Regist
   );
 }
 
-function isLocalFallbackScope(scope: string): boolean {
-  return legacyKeyForFallbackScope(scope) !== "";
+/**
+ * Scope holding a host's data from before fallback scopes carried a port (`legacy:<hostname>`), for a
+ * `host:<hostname>[:port]` scope; "" for other scopes. Mirrored in site-feature-toggle.js.
+ */
+export function legacyKeyForFallbackScope(scope: string): string {
+  const host = parseHostScope(scope);
+  if (!host) return "";
+  return "legacy:" + (classifyHost(host.hostname) === "local" ? host.hostname : encodeHostname(host.hostname));
 }
 
-/** Returns the legacy local-host key (`legacy:<hostname>`) for a `host:<local host>[:port]` scope. */
-function legacyKeyForFallbackScope(scope: string): string {
-  const parsed = parseScopeKey(scope);
-  if (!parsed || parsed.kind !== "host") return "";
-  const value = parsed.value;
-  let hostname = value;
-  if (value.startsWith("v6-")) {
-    const lastDash = value.lastIndexOf(":");
-    const bare = (lastDash === -1 ? value : value.slice(0, lastDash)).slice(3).replace(/-/g, ":");
-    hostname = "[" + bare + "]";
-  } else {
-    const colon = value.indexOf(":");
-    if (colon !== -1) hostname = value.slice(0, colon);
-  }
-  return classifyHost(hostname) === "local" ? "legacy:" + hostname : "";
+/**
+ * Gives a remote host:port scope its own copy of the host's port-less legacy data on first use; the
+ * scope's own switch entry marks it as done. Local hosts are skipped: their old data mixes unrelated
+ * projects, so only the switch default carries over (see readScopeEnabled).
+ */
+async function inheritLegacyHostData(fallbackScope: string, env?: RegistryEnv): Promise<void> {
+  const host = parseHostScope(fallbackScope);
+  if (!host || classifyHost(host.hostname) === "local") return;
+  const legacyKey = legacyKeyForFallbackScope(fallbackScope);
+  const toggles = asRecord(await readStorageValue(env, SITE_FEATURE_STORAGE_KEY));
+  if (recordHasOwn(toggles, fallbackScope) || !recordHasOwn(toggles, legacyKey)) return;
+  await moveScopeData(legacyKey, fallbackScope, env, true);
 }
 
 export async function readScopeEnabled(scope: string, env?: RegistryEnv): Promise<boolean> {
@@ -301,121 +315,52 @@ export async function writeScopeEnabled(scope: string, enabled: boolean, env?: R
 }
 
 /**
- * Moves a fallback scope's data into a system and makes sure the system scope carries the
- * effective switch value (which may only have come from the legacy local-host default). A local
- * host:port fallback switch is then pinned off: the legacy default applies once per port, and the
- * next project on that port is not turned into a system without the user enabling it.
+ * Moves a fallback scope's data into a system and makes sure the system scope carries the effective
+ * switch value (which may only have come from the legacy default). The fallback switch is then pinned
+ * off, so the legacy data and default apply only once per host and port.
  */
 async function adoptFallbackScope(fallbackScope: string, systemId: string, env?: RegistryEnv): Promise<void> {
   const systemScope = buildSystemScope(systemId);
+  await inheritLegacyHostData(fallbackScope, env);
   const enabled = await readScopeEnabled(fallbackScope, env);
   await moveScopeData(fallbackScope, systemScope, env);
   const stored = asRecord(await readStorageValue(env, SITE_FEATURE_STORAGE_KEY));
   const next = { ...stored };
   if (!recordHasOwn(next, systemScope)) next[systemScope] = enabled;
-  if (isLocalFallbackScope(fallbackScope)) next[fallbackScope] = false;
+  next[fallbackScope] = false;
   await writeStorageValue(env, SITE_FEATURE_STORAGE_KEY, next);
 }
 
-function buildEnvironment(info: PageInfo, autoAdded: boolean, env?: RegistryEnv): SystemEnvironment {
-  return {
-    id: generateId(env),
-    hostname: info.hostname,
-    port: info.port,
-    query: {},
-    lastPath: "",
-    autoAdded,
-    createdAt: currentTime(env)
-  };
-}
-
-function withMarker(system: SystemProfile, input: SessionMarker | null): SessionMarker {
-  return { id: system.id, name: system.name, manual: !!input && input.manual === true && input.id === system.id };
-}
-
-function resolved(system: SystemProfile, fallbackScope: string, marker: SessionMarker | null): ScopeResolution {
-  return {
-    scope: buildSystemScope(system.id),
-    fallbackScope,
-    system: { id: system.id, name: system.name },
-    marker: withMarker(system, marker)
-  };
-}
-
+/** Resolves a page to its system or fallback scope. Systems are only ever created by the user. */
 export async function resolvePageScope(
   input: { info: PageInfo; marker: SessionMarker | null },
   env?: RegistryEnv
 ): Promise<ScopeResolution> {
   const { info, marker } = input;
   const fallbackScope = getFallbackScope(info);
-  const fallbackEnabled = await readScopeEnabled(fallbackScope, env);
   const systems = await readSystems(env);
-  const decision = decideScope({ systems, info, marker, fallbackEnabled });
+  const decision = decideScope({ systems, info, marker });
 
   if (decision.action === "fallback") {
-    return { scope: fallbackScope, fallbackScope, system: null, marker: null };
-  }
-
-  if (decision.action === "use") {
-    const target = systems.find(function (item) {
-      return item.id === decision.systemId;
-    }) as SystemProfile;
-    if (decision.anomaly) {
-      const hostSystem = systems.find(function (item) {
-        return item.id === decision.anomaly!.hostSystemId;
+    await inheritLegacyHostData(fallbackScope, env);
+    const candidates = systems
+      .filter(function (item) {
+        return decision.candidateIds.indexOf(item.id) !== -1;
+      })
+      .map(function (item) {
+        return { id: item.id, name: item.name };
       });
-      if (hostSystem) {
-        const url = info.origin + info.pathname;
-        const titleSystemId = decision.anomaly.titleSystemId;
-        const exists = hostSystem.anomalies.some(function (item) {
-          return item.url === url && item.titleSystemId === titleSystemId;
-        });
-        if (!exists) {
-          hostSystem.anomalies = hostSystem.anomalies
-            .concat([{ titleSystemId, url, at: currentTime(env) }])
-            .slice(-MAX_ANOMALIES);
-          await writeSystems(systems, env);
-        }
-      }
-    }
-    return resolved(target, fallbackScope, marker);
+    return { scope: fallbackScope, fallbackScope, system: null, marker: null, candidates };
   }
 
-  if (decision.action === "auto-add") {
-    const target = systems.find(function (item) {
-      return item.id === decision.systemId;
-    }) as SystemProfile;
-    target.environments = target.environments.concat([buildEnvironment(info, true, env)]);
-    target.updatedAt = currentTime(env);
-    await writeSystems(systems, env);
-    await adoptFallbackScope(fallbackScope, target.id, env);
-    return resolved(target, fallbackScope, marker);
-  }
-
-  // Route-specific prefixes ("用户列表 - 客户管理") would make every SPA route a new system.
-  const keyword = stableTitleSegment(info.title).slice(0, MAX_TITLE_TEXT_LENGTH);
-  const generic = isGenericTitle(keyword);
-  const now = currentTime(env);
-  const created: SystemProfile = {
-    id: generateId(env),
-    name: generic ? fallbackScope.replace(/^host:/, "") : keyword,
-    titles: generic ? [] : [keyword],
-    environments: [buildEnvironment(info, false, env)],
-    anomalies: [],
-    createdAt: now,
-    updatedAt: now
-  };
-  await writeSystems(systems.concat([created]), env);
-  await adoptFallbackScope(fallbackScope, created.id, env);
-  return resolved(created, fallbackScope, marker);
-}
-
-export async function dismissAnomalies(systemId: string, env?: RegistryEnv): Promise<void> {
-  const systems = await readSystems(env);
   const target = systems.find(function (item) {
-    return item.id === systemId;
-  });
-  if (!target || !target.anomalies.length) return;
-  target.anomalies = [];
-  await writeSystems(systems, env);
+    return item.id === decision.systemId;
+  }) as SystemProfile;
+  return {
+    scope: buildSystemScope(target.id),
+    fallbackScope,
+    system: { id: target.id, name: target.name },
+    marker: { id: target.id, name: target.name, manual: !!marker && marker.manual && marker.id === target.id },
+    candidates: []
+  };
 }

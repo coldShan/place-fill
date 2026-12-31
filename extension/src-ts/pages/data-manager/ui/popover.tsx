@@ -1,16 +1,11 @@
-import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { PopoverProps } from "./types";
 
 type Position = { top: number; left: number };
 
 const VIEWPORT_MARGIN = 8;
 
-export function Popover(props: {
-  label: string;
-  trigger: ComponentChildren;
-  triggerClass?: string;
-  children: (close: () => void) => ComponentChildren;
-}) {
+export function Popover(props: PopoverProps) {
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState<Position | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -73,7 +68,7 @@ export function Popover(props: {
       <button
         ref={triggerRef}
         type="button"
-        class={props.triggerClass || "dm-ghost-btn"}
+        class={props.iconOnly ? "dm-icon-btn" : "dm-ghost-btn"}
         aria-label={props.label}
         title={props.label}
         aria-expanded={open}

@@ -2,7 +2,9 @@
 // 这里绕过缓存读取每个页面资源，按内容摘要生成 ?v= 参数：内容一变地址就变，保证加载到最新版本。
 // 本文件改名即可强制刷新自身；后续尽量保持稳定，资源清单以外的逻辑放到 generated/data-manager.js。
 export const DATA_MANAGER_PAGE_ASSETS = [
+  { kind: "style", path: "src/theme.css" },
   { kind: "style", path: "generated/data-manager.css" },
+  { kind: "script", path: "src/icon-assets.js" },
   { kind: "script", path: "src/generators.js" },
   { kind: "module", path: "generated/data-manager.js" }
 ];

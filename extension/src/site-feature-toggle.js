@@ -23,32 +23,24 @@
     return env && typeof env.scope === "string" ? env.scope.trim() : "";
   }
 
-  // Mirrors `legacyKeyForFallbackScope` in system-registry.ts: only `host:<local host>[:port]`
-  // scopes fall back to the pre-scope `legacy:<hostname>` record.
   function isLocalHostname(hostname) {
     return (
       hostname === "localhost" ||
       hostname === "127.0.0.1" ||
       hostname === "[::1]" ||
-      hostname === "::1" ||
       hostname === "0.0.0.0" ||
       hostname.endsWith(".localhost")
     );
   }
 
+  // Mirrors `legacyKeyForFallbackScope` in system-registry.ts: a `host:<hostname>[:port]` scope without
+  // its own record falls back to the host's port-less `legacy:<hostname>` record.
   function getLegacyKeyForFallbackScope(scope) {
     if (scope.indexOf("host:") !== 0) return "";
-    const value = scope.slice("host:".length);
-    let hostname = value;
-    if (value.indexOf("v6-") === 0) {
-      const lastColon = value.lastIndexOf(":");
-      const bare = (lastColon === -1 ? value : value.slice(0, lastColon)).slice(3).replace(/-/g, ":");
-      hostname = "[" + bare + "]";
-    } else {
-      const colon = value.indexOf(":");
-      if (colon !== -1) hostname = value.slice(0, colon);
-    }
-    return isLocalHostname(hostname.trim().toLowerCase()) ? "legacy:" + hostname : "";
+    const encoded = scope.slice("host:".length).split(":")[0];
+    if (!encoded) return "";
+    const hostname = encoded.indexOf("v6-") === 0 ? "[" + encoded.slice(3).replace(/-/g, ":") + "]" : encoded;
+    return "legacy:" + (isLocalHostname(hostname) ? hostname : encoded);
   }
 
   function normalizeSiteFeatureEnabledMap(rawValue) {

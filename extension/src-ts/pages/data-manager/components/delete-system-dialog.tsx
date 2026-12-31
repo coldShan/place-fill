@@ -1,8 +1,7 @@
 import { useState } from "preact/hooks";
-import { Button, Radio } from "animal-island-ui";
 import type { SystemProfile } from "../../../shared/system-scope";
 import { getDeleteTargets } from "../lib/systems";
-import { Dialog } from "./dialog";
+import { Button, Dialog, RadioList } from "../ui";
 
 export function DeleteSystemDialog(props: {
   system: SystemProfile;
@@ -30,31 +29,22 @@ export function DeleteSystemDialog(props: {
       onClose={props.onClose}
       footer={
         <>
-          <Button onClick={props.onClose}>取消</Button>
-          <Button type="primary" danger disabled={!selected || submitting} onClick={function () { void submit(); }}>
+          <Button autoFocus onClick={props.onClose}>取消</Button>
+          <Button variant="primary" danger disabled={!selected || submitting} onClick={function () { void submit(); }}>
             删除系统
           </Button>
         </>
       }
     >
-      <div class="dm-radio-list">
-        <Radio
-          direction="vertical"
-          value={selected}
-          options={targets.map(function (target) {
-            return {
-              value: target.scope,
-              label: (
-                <span class="dm-site-option" title={target.scope}>
-                  <span class="dm-site-option-name">{target.label}</span>
-                  <span class="dm-site-option-meta">退回此站点</span>
-                </span>
-              )
-            };
-          })}
-          onChange={function (value) { setSelected(String(value)); }}
-        />
-      </div>
+      <RadioList
+        label="数据退回的站点"
+        name="dm-delete-system-target"
+        options={targets.map(function (target) {
+          return { value: target.scope, label: target.label, title: target.scope, meta: "退回此站点" };
+        })}
+        value={selected}
+        onChange={setSelected}
+      />
     </Dialog>
   );
 }

@@ -57,14 +57,17 @@
     return null;
   }
 
-  function createEvent(type) {
-    if (typeof Event === "function") return new Event(type, { bubbles: true, composed: true });
+  // 优先使用目标元素所在窗口的 Event，避免跨窗口派发时事件类型不匹配
+  function createEvent(type, node) {
+    const win = node && node.ownerDocument && node.ownerDocument.defaultView;
+    const EventCtor = win && typeof win.Event === "function" ? win.Event : typeof Event === "function" ? Event : null;
+    if (EventCtor) return new EventCtor(type, { bubbles: true, composed: true });
     return { type };
   }
 
   function dispatchEditableEvent(node, type, factory) {
     if (!node || typeof node.dispatchEvent !== "function") return;
-    node.dispatchEvent((factory || createEvent)(type));
+    node.dispatchEvent((factory || createEvent)(type, node));
   }
 
   function setFormProperty(node, property, value) {

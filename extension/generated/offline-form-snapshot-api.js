@@ -136,6 +136,19 @@ var ChromeTestDataOfflineFormSnapshotBundle = (function() {
       return getText(header);
     }));
   }
+  function readFingerprintAttributes(element) {
+    const tag = String(element.tagName || "").toLowerCase();
+    return {
+      ariaLabel: getAttribute(element, "aria-label"),
+      autocomplete: getAttribute(element, "autocomplete"),
+      id: getAttribute(element, "id"),
+      labels: getLabelTexts(element),
+      name: getAttribute(element, "name"),
+      placeholder: getAttribute(element, "placeholder"),
+      tag,
+      type: tag === "input" ? String(element.type || getAttribute(element, "type") || "text").toLowerCase() : ""
+    };
+  }
   function buildFingerprintBase(field) {
     return [
       "tag=" + normalizeFingerprintText(field.tag),
@@ -149,8 +162,8 @@ var ChromeTestDataOfflineFormSnapshotBundle = (function() {
     ].join("&");
   }
   function createFieldSnapshot(element, doc) {
-    const tag = String(element.tagName || "").toLowerCase();
-    const labels = getLabelTexts(element);
+    const attributes = readFingerprintAttributes(element);
+    const labels = attributes.labels;
     const labelledByTexts = uniqueTexts([
       ...getReferencedTexts(element, "aria-labelledby", doc),
       ...labels.length ? [] : findNearestAncestorLabelTexts(element)
@@ -162,16 +175,6 @@ var ChromeTestDataOfflineFormSnapshotBundle = (function() {
     const siblingTexts = getSiblingTexts(element);
     const tableHeaders = findTableHeaders(element);
     const nearbyText = getText(element.parentElement, MAX_CONTEXT_TEXT_LENGTH);
-    const attributes = {
-      ariaLabel: getAttribute(element, "aria-label"),
-      autocomplete: getAttribute(element, "autocomplete"),
-      id: getAttribute(element, "id"),
-      labels,
-      name: getAttribute(element, "name"),
-      placeholder: getAttribute(element, "placeholder"),
-      tag,
-      type: tag === "input" ? String(element.type || getAttribute(element, "type") || "text").toLowerCase() : ""
-    };
     return {
       ...attributes,
       contextText: uniqueTexts([
@@ -230,9 +233,8 @@ var ChromeTestDataOfflineFormSnapshotBundle = (function() {
     let matchingIndex = 0;
     const candidates = Array.from(doc.querySelectorAll(CANDIDATE_SELECTOR));
     for (const item of candidates) {
+      if (item !== candidate && buildFingerprintBase(readFingerprintAttributes(item)) !== fingerprintBase) continue;
       if (!isFillableCandidate(item, includeDisabledReadonly)) continue;
-      const itemField = createFieldSnapshot(item, doc);
-      if (buildFingerprintBase(itemField) !== fingerprintBase) continue;
       matchingIndex += 1;
       if (item === candidate) {
         return {

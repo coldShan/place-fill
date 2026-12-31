@@ -1,6 +1,5 @@
 import { useCallback, useState } from "preact/hooks";
-import { Button } from "animal-island-ui";
-import { Dialog } from "../components/dialog";
+import { Button, Dialog } from "../ui";
 
 export type ConfirmOptions = {
   title: string;
@@ -34,10 +33,8 @@ export function useConfirm() {
       onClose={function () { settle(false); }}
       footer={
         <>
-          <Button onClick={function () { settle(false); }}>
-            {pending.cancelLabel || "取消"}
-          </Button>
-          <Button type="primary" danger={pending.danger} onClick={function () { settle(true); }}>
+          <Button autoFocus onClick={function () { settle(false); }}>{pending.cancelLabel || "取消"}</Button>
+          <Button variant="primary" danger={pending.danger} onClick={function () { settle(true); }}>
             {pending.confirmLabel || "确定"}
           </Button>
         </>

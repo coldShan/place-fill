@@ -16,32 +16,31 @@ import { SlidersIcon } from "naive-icons/icons/SlidersIcon";
 import { StarIcon } from "naive-icons/icons/StarIcon";
 import { TrashIcon } from "naive-icons/icons/TrashIcon";
 import { UploadIcon } from "naive-icons/icons/UploadIcon";
+import type { IconName, IconProps } from "./types";
 
-// 数据管理页使用 animal-island-ui 配套的 naive-icons，按语义名映射到图标组件。
-const ICONS = {
-  "alert": AlertCircleIcon,
-  "clock": ClockIcon,
-  "close": CloseIcon,
-  "columns": SlidersIcon,
-  "copy": CopyIcon,
-  "download": DownloadIcon,
-  "drag": MenuIcon,
-  "edit": PencilIcon,
-  "globe": GlobeIcon,
-  "more": EllipsisIcon,
-  "plus": PlusIcon,
-  "random": RefreshIcon,
-  "search": SearchIcon,
-  "share": ShareIcon,
-  "star": StarIcon,
-  "system": MonitorIcon,
-  "trash": TrashIcon,
-  "upload": UploadIcon
+// 语义名 → animal-island-ui 配套的 naive-icons
+const ICONS: Record<IconName, typeof CopyIcon> = {
+  alert: AlertCircleIcon,
+  close: CloseIcon,
+  columns: SlidersIcon,
+  copy: CopyIcon,
+  download: DownloadIcon,
+  drag: MenuIcon,
+  edit: PencilIcon,
+  globe: GlobeIcon,
+  history: ClockIcon,
+  more: EllipsisIcon,
+  plus: PlusIcon,
+  random: RefreshIcon,
+  search: SearchIcon,
+  share: ShareIcon,
+  star: StarIcon,
+  system: MonitorIcon,
+  trash: TrashIcon,
+  upload: UploadIcon
 };
 
-export type IconName = keyof typeof ICONS;
-
-export function Icon(props: { name: IconName; class?: string; size?: number; fill?: string }) {
+export function Icon(props: IconProps & { size?: number; fill?: string }) {
   const Component = ICONS[props.name];
   return (
     <span class={"dm-icon" + (props.class ? " " + props.class : "")} data-icon={props.name} aria-hidden="true">

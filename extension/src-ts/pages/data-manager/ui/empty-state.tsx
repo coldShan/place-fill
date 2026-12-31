@@ -1,8 +1,8 @@
-import type { ComponentChildren } from "preact";
 import { Card } from "animal-island-ui";
-import { Icon, type IconName } from "./icon";
+import { Icon } from "./icon";
+import type { EmptyStateProps } from "./types";
 
-export function EmptyState(props: { icon: IconName; title: string; description: string; children?: ComponentChildren }) {
+export function EmptyState(props: EmptyStateProps) {
   return (
     <Card type="dashed" className="dm-empty-state">
       <span class="dm-empty-icon">

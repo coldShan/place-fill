@@ -49,18 +49,11 @@
       "matches": [
         "<all_urls>"
       ]
-    }
-  ],
-  "content_scripts": [
+    },
     {
-      "matches": [
-        "<all_urls>"
-      ],
-      "all_frames": true,
-      "js": [
+      "resources": [
+        "src/sidepanel.css",
         "src/field-meta.js",
-        "generated/system-scope-api.js",
-        "src/site-feature-toggle.js",
         "src/ai-recognition.js",
         "src/generators.js",
         "src/panel-state.js",
@@ -72,14 +65,31 @@
         "src/ai-form-snapshot.js",
         "src/storage-mirror.js",
         "generated/data-records-api.js",
-        "src/content-script-scope.js",
+        "src/shadow-mount.js",
+        "src/page-form-fill.js",
         "src/content-script-panel.js",
         "src/content-script-smartfill.js",
         "src/content-script.js"
       ],
+      "matches": [
+        "<all_urls>"
+      ]
+    }
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "all_frames": true,
+      "js": [
+        "generated/system-scope-api.js",
+        "src/site-feature-toggle.js",
+        "src/content-script-scope.js",
+        "src/content-script-bootstrap.js"
+      ],
       "css": [
-        "src/theme.css",
-        "src/sidepanel.css"
+        "src/page-focus.css"
       ],
       "run_at": "document_idle"
     }

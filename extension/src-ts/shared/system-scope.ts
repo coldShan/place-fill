@@ -7,23 +7,13 @@ export interface SystemEnvironment {
   port: string;
   query: Record<string, string>;
   lastPath: string;
-  autoAdded: boolean;
   createdAt: number;
-}
-
-export interface SystemAnomaly {
-  titleSystemId: string;
-  /** origin + pathname only; never a full query string. */
-  url: string;
-  at: number;
 }
 
 export interface SystemProfile {
   id: string;
   name: string;
-  titles: string[];
   environments: SystemEnvironment[];
-  anomalies: SystemAnomaly[];
   createdAt: number;
   updatedAt: number;
 }
@@ -34,9 +24,6 @@ export interface PageInfo {
   port: string;
   query: Record<string, string>;
   lastPath: string;
-  title: string;
-  origin: string;
-  pathname: string;
 }
 
 export interface SessionMarker {
@@ -46,12 +33,9 @@ export interface SessionMarker {
 }
 
 export type ScopeDecision =
-  | { action: "use"; systemId: string; anomaly: null | { hostSystemId: string; titleSystemId: string } }
-  | { action: "auto-add"; systemId: string }
-  | { action: "create" }
-  | { action: "fallback" };
-
-export const GENERIC_TITLES: readonly string[] = ["vite app", "react app", "vue app", "document", "untitled"];
+  | { action: "use"; systemId: string }
+  /** `candidateIds`: systems whose environments match equally well, so none of them is picked. */
+  | { action: "fallback"; candidateIds: string[] };
 
 /** Scope for pages without a hostname (file://); `file:local` keeps `scope::frame::fp` keys unambiguous. */
 export const FILE_SCOPE = "file:local";
@@ -87,16 +71,27 @@ export function encodeHostname(hostname: string): string {
   return "v6-" + bare.replace(/:/g, "-");
 }
 
+/** Scope of a page no system covers: `host:<hostname>[:<port>]`, for local and remote hosts alike. */
 export function getFallbackScope(info: Pick<PageInfo, "protocol" | "hostname" | "port">): string {
-  const kind = classifyHost(info.hostname);
-  if (kind === "none") {
+  if (classifyHost(info.hostname) === "none") {
     return FILE_SCOPE;
   }
-  const encoded = encodeHostname(info.hostname);
-  if (kind === "local" && info.port) {
-    return "host:" + encoded + ":" + info.port;
+  return "host:" + encodeHostname(info.hostname) + (info.port ? ":" + info.port : "");
+}
+
+/** Reverses `getFallbackScope` for `host:` scopes; null for every other scope. */
+export function parseHostScope(scope: string): { hostname: string; port: string } | null {
+  const parsed = parseScopeKey(scope);
+  if (!parsed || parsed.kind !== "host" || !parsed.value) {
+    return null;
   }
-  return "host:" + encoded;
+  // Encoded hostnames never contain ":", so the first one always starts the port.
+  const colon = parsed.value.indexOf(":");
+  const encoded = colon === -1 ? parsed.value : parsed.value.slice(0, colon);
+  return {
+    hostname: encoded.startsWith("v6-") ? "[" + encoded.slice(3).replace(/-/g, ":") + "]" : encoded,
+    port: colon === -1 ? "" : parsed.value.slice(colon + 1)
+  };
 }
 
 export function buildSystemScope(id: string): string {
@@ -120,56 +115,13 @@ export function isLegacyScopeKey(scope: string): boolean {
   return text !== "" && parseScopeKey(text) === null;
 }
 
-export function isGenericTitle(title: string): boolean {
-  const normalized = String(title || "").trim().toLowerCase();
-  return normalized === "" || GENERIC_TITLES.indexOf(normalized) !== -1;
-}
-
-// " - " needs spaces (a bare hyphen is part of words like "e-commerce"); the others split as is.
-const TITLE_SEPARATOR_PATTERN = /\s+-\s+|\s*[|_—–]\s*/;
-
-/**
- * Stable part of a page title used as a new system's default name and keyword: SPA titles such as
- * "用户列表 - 客户管理" change per route, so the last non-generic segment is kept. A title without
- * separators is returned whole (trimmed); "" when no segment is usable.
- */
-export function stableTitleSegment(title: string): string {
-  const segments = String(title || "").split(TITLE_SEPARATOR_PATTERN);
-  for (let index = segments.length - 1; index >= 0; index -= 1) {
-    const segment = String(segments[index] || "").trim();
-    if (!isGenericTitle(segment)) return segment;
-  }
-  return "";
-}
-
-function usableKeywords(system: SystemProfile): string[] {
-  return (system.titles || [])
-    .map(function (item) {
-      return String(item || "").trim();
-    })
-    .filter(function (item) {
-      return !isGenericTitle(item);
-    });
-}
-
-export function titleMatchesSystem(system: SystemProfile, title: string): string {
-  if (isGenericTitle(title)) {
-    return "";
-  }
-  const normalizedTitle = String(title).trim().toLowerCase();
-  let best = "";
-  for (const keyword of usableKeywords(system)) {
-    if (normalizedTitle.indexOf(keyword.toLowerCase()) !== -1 && keyword.length > best.length) {
-      best = keyword;
-    }
-  }
-  return best;
-}
-
-export function readPageInfo(
-  loc: { protocol: string; hostname: string; port: string; search: string; pathname: string; origin: string },
-  title: string
-): PageInfo {
+export function readPageInfo(loc: {
+  protocol: string;
+  hostname: string;
+  port: string;
+  search: string;
+  pathname: string;
+}): PageInfo {
   const query: Record<string, string> = {};
   new URLSearchParams(loc.search || "").forEach(function (value, key) {
     query[key] = value;
@@ -182,10 +134,7 @@ export function readPageInfo(
     hostname: normalizeHostname(loc.hostname),
     port: loc.port || "",
     query,
-    lastPath: segments.length ? (segments[segments.length - 1] as string) : "",
-    title: String(title || ""),
-    origin: loc.origin,
-    pathname: loc.pathname
+    lastPath: segments.length ? (segments[segments.length - 1] as string) : ""
   };
 }
 
@@ -205,11 +154,19 @@ export function normalizeSessionMarker(raw: unknown): SessionMarker | null {
   };
 }
 
-function environmentMatches(environment: SystemEnvironment, info: PageInfo): boolean {
+const DEFAULT_PORTS: Record<string, string> = { "http:": "80", "https:": "443" };
+
+function isSameHostAndPort(environment: SystemEnvironment, info: PageInfo): boolean {
   if (encodeHostname(environment.hostname) !== encodeHostname(info.hostname)) {
     return false;
   }
-  if ((environment.port || "") !== (info.port || "")) {
+  const port = environment.port || "";
+  // location.port is "" on the protocol's default port, which users may still type explicitly.
+  return port === (info.port || "") || (!info.port && port === DEFAULT_PORTS[info.protocol]);
+}
+
+function environmentMatches(environment: SystemEnvironment, info: PageInfo): boolean {
+  if (!isSameHostAndPort(environment, info)) {
     return false;
   }
   const required = environment.query || {};
@@ -221,109 +178,84 @@ function environmentMatches(environment: SystemEnvironment, info: PageInfo): boo
   return !environment.lastPath || environment.lastPath === info.lastPath;
 }
 
+/** Same host and port, and no identifying param is present with a different value. */
+function environmentCanContinue(environment: SystemEnvironment, info: PageInfo): boolean {
+  const required = environment.query || {};
+  return (
+    isSameHostAndPort(environment, info) &&
+    Object.keys(required).every(function (key) {
+      return info.query[key] === undefined || info.query[key] === required[key];
+    })
+  );
+}
+
+/** Conditions an environment sets beyond hostname + port. */
 function environmentConditionCount(environment: SystemEnvironment): number {
-  return 1 + Object.keys(environment.query || {}).length + (environment.lastPath ? 1 : 0);
+  return Object.keys(environment.query || {}).length + (environment.lastPath ? 1 : 0);
 }
 
-function findBestTitleMatch(systems: SystemProfile[], title: string): SystemProfile | null {
-  let best: SystemProfile | null = null;
-  let bestLength = 0;
+/** Systems whose best matching environment sets the most conditions; several entries mean a tie. */
+function findBestEnvironmentMatches(systems: SystemProfile[], info: PageInfo): { systems: SystemProfile[]; conditions: number } {
+  let best: SystemProfile[] = [];
+  let conditions = -1;
   for (const candidate of systems) {
-    const keyword = titleMatchesSystem(candidate, title);
-    if (keyword.length > bestLength) {
-      best = candidate;
-      bestLength = keyword.length;
-    }
-  }
-  return best;
-}
-
-function findLocalEnvironmentMatch(systems: SystemProfile[], info: PageInfo): SystemProfile | null {
-  let best: SystemProfile | null = null;
-  let bestScore = -1;
-  let bestKeywordLength = -1;
-  for (const candidate of systems) {
-    const keyword = titleMatchesSystem(candidate, info.title);
-    const hasKeywords = usableKeywords(candidate).length > 0;
-    // Keyword systems need a title hit.
-    if (hasKeywords && !keyword) {
-      continue;
-    }
     for (const environment of candidate.environments) {
       if (!environmentMatches(environment, info)) {
         continue;
       }
-      // A keyword-less host:port-only environment would capture every project on its port, so it only
-      // matches pages whose own title is generic or blank; identifying params or a last path are enough.
-      if (!hasKeywords && environmentConditionCount(environment) === 1 && !isGenericTitle(info.title)) {
-        continue;
-      }
-      const score = environmentConditionCount(environment) + (keyword ? 1 : 0);
-      if (score > bestScore || (score === bestScore && keyword.length > bestKeywordLength)) {
-        best = candidate;
-        bestScore = score;
-        bestKeywordLength = keyword.length;
+      const count = environmentConditionCount(environment);
+      if (count > conditions) {
+        best = [candidate];
+        conditions = count;
+      } else if (count === conditions && best.indexOf(candidate) === -1) {
+        best.push(candidate);
       }
     }
   }
-  return best;
+  return { systems: best, conditions };
 }
 
+/**
+ * Picks the page's system from environment fields only: hostname, port, last path and query params.
+ * The environment with the most conditions wins; a tie is never guessed.
+ */
 export function decideScope(input: {
   systems: SystemProfile[];
   info: PageInfo;
   marker: SessionMarker | null;
-  fallbackEnabled: boolean;
 }): ScopeDecision {
-  const { systems, info, marker, fallbackEnabled } = input;
-  const hostKind = classifyHost(info.hostname);
-  if (hostKind === "none") {
-    return { action: "fallback" };
+  const { systems, info, marker } = input;
+  if (classifyHost(info.hostname) === "none") {
+    return { action: "fallback", candidateIds: [] };
   }
-  const isLocal = hostKind === "local";
-
-  if (marker) {
-    const markerSystem = systems.find(function (item) {
-      return item.id === marker.id;
-    });
-    // The marker lives in per-origin, per-tab sessionStorage and is the first priority while its system
-    // exists: titles never re-identify, and another project on the same port is picked up in a new tab.
-    if (markerSystem) {
-      return { action: "use", systemId: markerSystem.id, anomaly: null };
-    }
+  const markerSystem = marker
+    ? systems.find(function (item) {
+        return item.id === marker.id;
+      })
+    : undefined;
+  if (marker && markerSystem && marker.manual) {
+    return { action: "use", systemId: markerSystem.id };
   }
 
-  if (!isLocal) {
-    const encodedHost = encodeHostname(info.hostname);
-    const hostSystem = systems.find(function (item) {
-      return item.environments.some(function (environment) {
-        return encodeHostname(environment.hostname) === encodedHost;
-      });
-    });
-    const titleSystem = findBestTitleMatch(systems, info.title);
-    if (hostSystem) {
-      const anomaly =
-        titleSystem && titleSystem.id !== hostSystem.id && !titleMatchesSystem(hostSystem, info.title)
-          ? { hostSystemId: hostSystem.id, titleSystemId: titleSystem.id }
-          : null;
-      return { action: "use", systemId: hostSystem.id, anomaly };
-    }
-    if (titleSystem) {
-      return fallbackEnabled ? { action: "auto-add", systemId: titleSystem.id } : { action: "fallback" };
-    }
-    return fallbackEnabled ? { action: "create" } : { action: "fallback" };
+  const match = findBestEnvironmentMatches(systems, info);
+  // Identifying params and the last path are usually only on the entry URL. Later pages of the tab keep
+  // the marked system while the URL does not contradict it, unless another one matches specifically.
+  if (
+    markerSystem &&
+    markerSystem.environments.some(function (environment) {
+      return environmentCanContinue(environment, info);
+    }) &&
+    (match.conditions < 1 || match.systems.length !== 1)
+  ) {
+    return { action: "use", systemId: markerSystem.id };
   }
-
-  const matched = findLocalEnvironmentMatch(systems, info);
-  if (matched) {
-    return { action: "use", systemId: matched.id, anomaly: null };
+  if (match.systems.length === 1) {
+    return { action: "use", systemId: (match.systems[0] as SystemProfile).id };
   }
-  const titleSystem = findBestTitleMatch(systems, info.title);
-  if (titleSystem) {
-    return fallbackEnabled ? { action: "auto-add", systemId: titleSystem.id } : { action: "fallback" };
-  }
-  if (!String(info.title || "").trim()) {
-    return { action: "fallback" };
-  }
-  return fallbackEnabled ? { action: "create" } : { action: "fallback" };
+  return {
+    action: "fallback",
+    candidateIds: match.systems.map(function (item) {
+      return item.id;
+    })
+  };
 }

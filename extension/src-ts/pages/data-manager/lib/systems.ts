@@ -2,19 +2,18 @@ import { generateId } from "../../../shared/system-registry";
 import {
   FILE_SCOPE,
   getFallbackScope,
-  isGenericTitle,
+  parseHostScope,
   type SystemEnvironment,
   type SystemProfile
 } from "../../../shared/system-scope";
 import { formatScopeLabel } from "./scope-label";
 import { tokenizeQuery } from "./record-search";
 
-export type SystemStatus = "enabled" | "disabled" | "anomaly";
+export type SystemStatus = "enabled" | "disabled";
 
 export const SYSTEM_STATUS_LABELS: Record<SystemStatus, string> = {
   enabled: "启用",
-  disabled: "已停用",
-  anomaly: "异常"
+  disabled: "已停用"
 };
 
 export type QueryRow = { key: string; value: string };
@@ -26,13 +25,11 @@ export type EnvironmentDraft = {
   port: string;
   lastPath: string;
   query: QueryRow[];
-  autoAdded: boolean;
   createdAt: number;
 };
 
 export type SystemDraft = {
   name: string;
-  titles: string[];
   environments: EnvironmentDraft[];
 };
 
@@ -41,9 +38,8 @@ export type DeleteTarget = { scope: string; label: string };
 const HOSTNAME_PATTERN = /^(?:\[[0-9a-f:]+\]|[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)$/;
 const PORT_PATTERN = /^\d{1,5}$/;
 
-/** Anomalies take precedence; otherwise the status comes from the system scope's site toggle. */
+/** The status comes from the system scope's site toggle. */
 export function getSystemStatus(system: SystemProfile, enabledMap: Record<string, boolean>): SystemStatus {
-  if (system.anomalies.length > 0) return "anomaly";
   return enabledMap["system:" + system.id] === true ? "enabled" : "disabled";
 }
 
@@ -56,20 +52,24 @@ export function getSystemRouteParam(view: string, selectedSystemId: string | nul
   return selectedSystemId || pendingRouteSystemId || "";
 }
 
-export function formatEnvironmentHost(environment: Pick<SystemEnvironment, "hostname" | "port">): string {
-  return environment.hostname + (environment.port ? ":" + environment.port : "");
+/** Every field that identifies the environment, e.g. `test.crm.com:8080/…/login?app=crm`. */
+export function formatEnvironment(environment: SystemEnvironment): string {
+  const query = Object.keys(environment.query).map(function (key) {
+    return key + "=" + environment.query[key];
+  });
+  return (
+    environment.hostname +
+    (environment.port ? ":" + environment.port : "") +
+    (environment.lastPath ? "/…/" + environment.lastPath : "") +
+    (query.length ? "?" + query.join("&") : "")
+  );
 }
 
 export function matchesSystemQuery(system: SystemProfile, query: string): boolean {
   const tokens = tokenizeQuery(query);
   if (!tokens.length) return true;
   const haystack = [system.name]
-    .concat(system.titles)
-    .concat(
-      system.environments.map(function (environment) {
-        return formatEnvironmentHost(environment);
-      })
-    )
+    .concat(system.environments.map(formatEnvironment))
     .join("\n")
     .toLowerCase();
   return tokens.every(function (token) {
@@ -116,7 +116,6 @@ function createEnvironmentDraft(environment: SystemEnvironment | null): Environm
           return { key, value: environment.query[key] || "" };
         })
       : [],
-    autoAdded: environment ? environment.autoAdded : false,
     createdAt: environment ? environment.createdAt : 0
   };
 }
@@ -125,22 +124,15 @@ export function createBlankEnvironmentDraft(): EnvironmentDraft {
   return createEnvironmentDraft(null);
 }
 
-export function createSystemDraft(system: SystemProfile | null): SystemDraft {
-  if (!system) return { name: "", titles: [], environments: [createEnvironmentDraft(null)] };
+/** Draft of an existing system, or of a new one whose first environment is taken from `hostScope`. */
+export function createSystemDraft(system: SystemProfile | null, hostScope = ""): SystemDraft {
+  if (!system) {
+    return { name: "", environments: [{ ...createEnvironmentDraft(null), ...parseHostScope(hostScope) }] };
+  }
   return {
     name: system.name,
-    titles: system.titles.slice(),
     environments: system.environments.map(createEnvironmentDraft)
   };
-}
-
-function cleanTitles(titles: string[]): string[] {
-  const result: string[] = [];
-  titles.forEach(function (title) {
-    const value = title.trim();
-    if (value && !result.includes(value)) result.push(value);
-  });
-  return result;
 }
 
 function cleanLastPath(value: string): string {
@@ -160,8 +152,6 @@ function cleanQuery(rows: QueryRow[]): QueryRow[] {
 /** Returns an error message for the first problem found, or an empty string when the draft is valid. */
 export function validateSystemDraft(draft: SystemDraft): string {
   if (!draft.name.trim()) return "请填写系统名称";
-  const generic = cleanTitles(draft.titles).find(isGenericTitle);
-  if (generic) return "「" + generic + "」属于通用标题，不能作为标题关键词";
   if (!draft.environments.length) return "至少需要一条环境记录";
   for (let index = 0; index < draft.environments.length; index += 1) {
     const environment = draft.environments[index] as EnvironmentDraft;
@@ -195,7 +185,6 @@ export function buildSystemFromDraft(
   return {
     id: existing ? existing.id : createId(),
     name: draft.name.trim(),
-    titles: cleanTitles(draft.titles),
     environments: draft.environments.map(function (environment) {
       const query: Record<string, string> = {};
       cleanQuery(environment.query).forEach(function (row) {
@@ -208,11 +197,9 @@ export function buildSystemFromDraft(
         port: environment.port.trim(),
         query,
         lastPath: cleanLastPath(environment.lastPath),
-        autoAdded: isNew ? false : environment.autoAdded,
         createdAt: isNew ? now : environment.createdAt
       };
     }),
-    anomalies: existing ? existing.anomalies : [],
     createdAt: existing ? existing.createdAt : now,
     updatedAt: existing ? existing.updatedAt : now
   };
@@ -221,7 +208,6 @@ export function buildSystemFromDraft(
 function canonicalDraft(draft: SystemDraft): string {
   return JSON.stringify({
     name: draft.name.trim(),
-    titles: cleanTitles(draft.titles),
     environments: draft.environments.map(function (environment) {
       return {
         id: environment.id,

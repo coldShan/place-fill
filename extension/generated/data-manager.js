@@ -471,6 +471,1022 @@ function E$1(n2, t2) {
 function G$3(n2, t2) {
   return "function" == typeof t2 ? t2(n2) : t2;
 }
+const FIELD_DEFINITIONS = [
+  { key: "creditCode", label: "统一社会信用代码" },
+  { key: "companyName", label: "公司名称" },
+  { key: "fullName", label: "姓名" },
+  { key: "idNumber", label: "身份证号" },
+  { key: "bankCard", label: "银行卡号" },
+  { key: "account", label: "账号" },
+  { key: "mobile", label: "手机号" },
+  { key: "email", label: "邮箱" },
+  { key: "landline", label: "固定电话" },
+  { key: "address", label: "地址" },
+  { key: "postalCode", label: "邮政编码" }
+];
+const FIELD_KEYS = FIELD_DEFINITIONS.map(function(definition) {
+  return definition.key;
+});
+function getFieldLabel(fieldKey) {
+  const definition = FIELD_DEFINITIONS.find(function(item) {
+    return item.key === fieldKey;
+  });
+  return definition ? definition.label : fieldKey;
+}
+function createEmptyProfile() {
+  return Object.fromEntries(
+    FIELD_KEYS.map(function(fieldKey) {
+      return [fieldKey, ""];
+    })
+  );
+}
+function normalizeProfile(profile) {
+  const nextProfile = createEmptyProfile();
+  FIELD_KEYS.forEach(function(fieldKey) {
+    const value = profile && typeof profile[fieldKey] === "string" ? profile[fieldKey] : "";
+    nextProfile[fieldKey] = String(value || "");
+  });
+  return nextProfile;
+}
+function formatProfileForCopy(profile) {
+  const normalized = normalizeProfile(profile);
+  return FIELD_DEFINITIONS.map(function(definition) {
+    return definition.label + "：" + normalized[definition.key];
+  }).join("\n");
+}
+const GENERATED_PROFILES_STORAGE_KEY = "ctdp.generatedProfiles.v1";
+const FAVORITE_PROFILES_STORAGE_KEY = "ctdp.favoriteProfiles.v1";
+const MAX_GENERATED_RECORDS = 30;
+function getStorageArea$2(env) {
+  try {
+    if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) return chrome.storage.local;
+  } catch (_error) {
+  }
+  return null;
+}
+function readStorageValue$1(storageArea, key) {
+  if (!storageArea) return Promise.resolve(void 0);
+  return new Promise(function(resolve) {
+    storageArea.get([key], function(result) {
+      resolve(result ? result[key] : void 0);
+    });
+  });
+}
+function writeStorageValue(storageArea, key, value) {
+  if (!storageArea) return Promise.resolve();
+  return new Promise(function(resolve) {
+    storageArea.set({ [key]: value }, function() {
+      resolve();
+    });
+  });
+}
+function normalizeTimestamp(value) {
+  const raw = String(value || "").trim();
+  return /^\d+$/.test(raw) ? raw : "0";
+}
+function normalizeId(value) {
+  const raw = String(value || "").trim();
+  return raw || "record-0";
+}
+function createId(now, random) {
+  return String(now) + "-" + Math.floor(random() * 1e6).toString(36);
+}
+function createUniqueId(now, random, usedIds) {
+  const baseId = createId(now, random);
+  let id = baseId;
+  for (let suffix = 1; usedIds.has(id); suffix += 1) id = baseId + "-" + suffix;
+  usedIds.add(id);
+  return id;
+}
+function collectIds(entries) {
+  return new Set(entries.map(function(entry) {
+    return entry.id;
+  }));
+}
+function normalizeScopeKey(value) {
+  const normalized = String(value || "").trim().toLowerCase();
+  if (!normalized) return "";
+  if (normalized.includes("://")) return "";
+  if (/[/?#]/.test(normalized)) return "";
+  if (!/^[a-z0-9.\-:]+$/i.test(normalized)) return "";
+  return normalized;
+}
+function normalizeGeneratedProfilesMap(rawValue) {
+  if (!rawValue || typeof rawValue !== "object" || Array.isArray(rawValue)) return {};
+  const nextMap = {};
+  Object.entries(rawValue).forEach(function([scope, entries]) {
+    const normalizedScope = normalizeScopeKey(scope);
+    if (!normalizedScope || !Array.isArray(entries)) return;
+    nextMap[normalizedScope] = entries.filter(function(entry) {
+      return !!entry && typeof entry === "object" && !Array.isArray(entry);
+    }).map(function(entry) {
+      const current = entry;
+      return {
+        createdAt: normalizeTimestamp(current.createdAt),
+        id: normalizeId(current.id),
+        profile: normalizeProfile(current.profile)
+      };
+    }).sort(function(left, right) {
+      return Number(right.createdAt) - Number(left.createdAt);
+    }).slice(0, MAX_GENERATED_RECORDS);
+  });
+  return nextMap;
+}
+function normalizeFavoriteProfilesMap(rawValue) {
+  if (!rawValue || typeof rawValue !== "object" || Array.isArray(rawValue)) return {};
+  const nextMap = {};
+  Object.entries(rawValue).forEach(function([scope, entries]) {
+    const normalizedScope = normalizeScopeKey(scope);
+    if (!normalizedScope || !Array.isArray(entries)) return;
+    nextMap[normalizedScope] = entries.filter(function(entry) {
+      return !!entry && typeof entry === "object" && !Array.isArray(entry);
+    }).map(function(entry) {
+      const current = entry;
+      const createdAt = normalizeTimestamp(current.createdAt);
+      const updatedAt = normalizeTimestamp(current.updatedAt || current.createdAt);
+      return {
+        createdAt,
+        id: normalizeId(current.id),
+        name: String(current.name || "").trim() || "常用数据",
+        note: String(current.note || "").trim(),
+        profile: normalizeProfile(current.profile),
+        updatedAt
+      };
+    });
+  });
+  return nextMap;
+}
+function isSameProfile(left, right) {
+  return FIELD_KEYS.every(function(fieldKey) {
+    return left[fieldKey] === right[fieldKey];
+  });
+}
+async function readGeneratedProfilesMap(env) {
+  return normalizeGeneratedProfilesMap(await readStorageValue$1(getStorageArea$2(), GENERATED_PROFILES_STORAGE_KEY));
+}
+async function readFavoriteProfilesMap(env) {
+  return normalizeFavoriteProfilesMap(await readStorageValue$1(getStorageArea$2(), FAVORITE_PROFILES_STORAGE_KEY));
+}
+async function writeFavoriteProfilesMap(nextMap, env) {
+  await writeStorageValue(getStorageArea$2(), FAVORITE_PROFILES_STORAGE_KEY, nextMap);
+}
+async function readGeneratedProfiles(scope, env) {
+  const normalizedScope = normalizeScopeKey(scope);
+  if (!normalizedScope) return [];
+  const records = await readGeneratedProfilesMap();
+  return records[normalizedScope] ? records[normalizedScope].slice() : [];
+}
+async function readFavoriteProfiles(scope, env) {
+  const normalizedScope = normalizeScopeKey(scope);
+  if (!normalizedScope) return [];
+  const favoritesMap = await readFavoriteProfilesMap();
+  return favoritesMap[normalizedScope] ? favoritesMap[normalizedScope].slice() : [];
+}
+async function reorderFavoriteProfiles(scope, orderedIds, env) {
+  const normalizedScope = normalizeScopeKey(scope);
+  if (!normalizedScope) return [];
+  const favoritesMap = await readFavoriteProfilesMap();
+  const currentEntries = favoritesMap[normalizedScope] ? favoritesMap[normalizedScope].slice() : [];
+  const entriesById = new Map(currentEntries.map(function(entry) {
+    return [entry.id, entry];
+  }));
+  const nextEntries = [];
+  orderedIds.forEach(function(id) {
+    const entry = entriesById.get(id);
+    if (!entry) return;
+    nextEntries.push(entry);
+    entriesById.delete(id);
+  });
+  favoritesMap[normalizedScope] = nextEntries.concat(Array.from(entriesById.values()));
+  await writeFavoriteProfilesMap(favoritesMap);
+  return favoritesMap[normalizedScope].slice();
+}
+async function createFavoriteProfile(scope, input, env) {
+  const normalizedScope = normalizeScopeKey(scope);
+  if (!normalizedScope) {
+    throw new Error("Invalid scope");
+  }
+  const normalizedProfile = normalizeProfile(input.profile);
+  const favoritesMap = await readFavoriteProfilesMap();
+  const currentEntries = favoritesMap[normalizedScope] ? favoritesMap[normalizedScope].slice() : [];
+  const existingFavorite = currentEntries.find(function(entry2) {
+    return isSameProfile(entry2.profile, normalizedProfile);
+  });
+  if (existingFavorite) return existingFavorite;
+  const now = Date.now();
+  const random = Math.random;
+  const entry = {
+    createdAt: String(now),
+    id: createId(now, random),
+    name: String(input.name || "").trim() || "常用数据",
+    note: String(input.note || "").trim(),
+    profile: normalizedProfile,
+    updatedAt: String(now)
+  };
+  favoritesMap[normalizedScope] = [entry].concat(currentEntries);
+  await writeFavoriteProfilesMap(favoritesMap);
+  return entry;
+}
+async function updateFavoriteProfile(scope, id, input, env) {
+  const normalizedScope = normalizeScopeKey(scope);
+  if (!normalizedScope || !id) return null;
+  const now = Date.now();
+  const favoritesMap = await readFavoriteProfilesMap();
+  const currentEntries = favoritesMap[normalizedScope] ? favoritesMap[normalizedScope].slice() : [];
+  const entryIndex = currentEntries.findIndex(function(entry) {
+    return entry.id === id;
+  });
+  if (entryIndex === -1) return null;
+  const currentEntry = currentEntries[entryIndex];
+  if (!currentEntry) return null;
+  const nextEntry = {
+    createdAt: currentEntry.createdAt,
+    id: currentEntry.id,
+    name: String(input.name || "").trim() || currentEntry.name,
+    note: Object.prototype.hasOwnProperty.call(input, "note") ? String(input.note || "").trim() : currentEntry.note,
+    profile: normalizeProfile(input.profile),
+    updatedAt: String(now)
+  };
+  currentEntries[entryIndex] = nextEntry;
+  favoritesMap[normalizedScope] = currentEntries;
+  await writeFavoriteProfilesMap(favoritesMap);
+  return nextEntry;
+}
+async function deleteFavoriteProfile(scope, id, env) {
+  const normalizedScope = normalizeScopeKey(scope);
+  if (!normalizedScope || !id) return false;
+  const favoritesMap = await readFavoriteProfilesMap();
+  const currentEntries = favoritesMap[normalizedScope] ? favoritesMap[normalizedScope].slice() : [];
+  const nextEntries = currentEntries.filter(function(entry) {
+    return entry.id !== id;
+  });
+  if (nextEntries.length === currentEntries.length) return false;
+  favoritesMap[normalizedScope] = nextEntries;
+  await writeFavoriteProfilesMap(favoritesMap);
+  return true;
+}
+async function createFavoriteFromHistory(scope, historyId, name = "", env) {
+  const normalizedScope = normalizeScopeKey(scope);
+  if (!normalizedScope || !historyId) return null;
+  const records = await readGeneratedProfiles(normalizedScope);
+  const historyEntry = records.find(function(entry) {
+    return entry.id === historyId;
+  });
+  if (!historyEntry) return null;
+  return createFavoriteProfile(normalizedScope, { name, profile: historyEntry.profile });
+}
+async function listScopeSummaries(env) {
+  const generatedMap = await readGeneratedProfilesMap();
+  const favoriteMap = await readFavoriteProfilesMap();
+  return Array.from(new Set(Object.keys(generatedMap).concat(Object.keys(favoriteMap)))).sort().map(function(scope) {
+    return {
+      favorites: (favoriteMap[scope] || []).length,
+      history: (generatedMap[scope] || []).length,
+      scope
+    };
+  });
+}
+async function copyFavoriteToScopes(scope, favoriteId, targetScopes, env) {
+  const normalizedScope = normalizeScopeKey(scope);
+  if (!normalizedScope || !favoriteId) return null;
+  const favoritesMap = await readFavoriteProfilesMap();
+  const source = (favoritesMap[normalizedScope] || []).find(function(entry) {
+    return entry.id === favoriteId;
+  });
+  if (!source) return null;
+  const targets = Array.from(new Set(targetScopes.map(normalizeScopeKey))).filter(function(target) {
+    return !!target && target !== normalizedScope;
+  });
+  const now = Date.now();
+  const random = Math.random;
+  const results = targets.map(function(target) {
+    const currentEntries = favoritesMap[target] ? favoritesMap[target].slice() : [];
+    const exists = currentEntries.some(function(entry) {
+      return isSameProfile(entry.profile, source.profile);
+    });
+    if (exists) return { scope: target, status: "duplicate" };
+    const copied = {
+      createdAt: String(now),
+      id: createUniqueId(now, random, collectIds(currentEntries)),
+      name: source.name,
+      note: source.note,
+      profile: normalizeProfile(source.profile),
+      updatedAt: String(now)
+    };
+    favoritesMap[target] = [copied].concat(currentEntries);
+    return { scope: target, status: "created" };
+  });
+  if (results.some(function(result) {
+    return result.status === "created";
+  })) {
+    await writeFavoriteProfilesMap(favoritesMap);
+  }
+  return results;
+}
+async function importFavoriteProfiles(scope, inputs, env) {
+  const normalizedScope = normalizeScopeKey(scope);
+  if (!normalizedScope) throw new Error("Invalid scope");
+  const favoritesMap = await readFavoriteProfilesMap();
+  const currentEntries = favoritesMap[normalizedScope] ? favoritesMap[normalizedScope].slice() : [];
+  const now = Date.now();
+  const random = Math.random;
+  const created = [];
+  const usedIds = collectIds(currentEntries);
+  let skipped = 0;
+  inputs.forEach(function(input) {
+    const profile = normalizeProfile(input.profile);
+    const exists = currentEntries.concat(created).some(function(entry) {
+      return isSameProfile(entry.profile, profile);
+    });
+    if (exists) {
+      skipped += 1;
+      return;
+    }
+    created.push({
+      createdAt: String(now),
+      id: createUniqueId(now, random, usedIds),
+      name: String(input.name || "").trim() || "常用数据",
+      note: String(input.note || "").trim(),
+      profile,
+      updatedAt: String(now)
+    });
+  });
+  if (created.length) {
+    favoritesMap[normalizedScope] = currentEntries.concat(created);
+    await writeFavoriteProfilesMap(favoritesMap);
+  }
+  return { created, skipped };
+}
+const DATA_MANAGER_PAGE_PATH = "data-manager.html";
+const NEW_SYSTEM_ROUTE_ID = "new";
+function normalizeDataManagerView(value) {
+  const normalized = String(value || "").trim().toLowerCase();
+  if (normalized === "history" || normalized === "systems") return normalized;
+  return "favorites";
+}
+function normalizeSystemId(value) {
+  const normalized = String(value || "").trim().toLowerCase();
+  return /^[a-z0-9-]+$/.test(normalized) ? normalized : "";
+}
+function parseDataManagerPageLocation(search) {
+  const params = typeof search === "string" ? new URLSearchParams(search) : search;
+  return {
+    scope: normalizeScopeKey(params.get("scope") || ""),
+    view: normalizeDataManagerView(params.get("view")),
+    systemId: normalizeSystemId(params.get("system"))
+  };
+}
+function buildDataManagerPageUrl(baseUrl, scope, view, systemId) {
+  const url = new URL(DATA_MANAGER_PAGE_PATH, baseUrl);
+  const normalizedScope = normalizeScopeKey(scope);
+  const normalizedView = normalizeDataManagerView(view);
+  const normalizedSystemId = normalizeSystemId(systemId);
+  if (normalizedScope) {
+    url.searchParams.set("scope", normalizedScope);
+  } else {
+    url.searchParams.delete("scope");
+  }
+  url.searchParams.set("view", normalizedView);
+  if (normalizedSystemId) url.searchParams.set("system", normalizedSystemId);
+  return url.toString();
+}
+async function copyText(text2) {
+  try {
+    await navigator.clipboard.writeText(text2);
+    return true;
+  } catch (_error) {
+    const textarea = document.createElement("textarea");
+    textarea.value = text2;
+    textarea.setAttribute("readonly", "");
+    textarea.style.position = "fixed";
+    textarea.style.opacity = "0";
+    document.body.appendChild(textarea);
+    textarea.select();
+    let copied = false;
+    try {
+      copied = document.execCommand("copy");
+    } catch (_execError) {
+      copied = false;
+    }
+    textarea.remove();
+    return copied;
+  }
+}
+const FIELD_GROUPS = [
+  { title: "个人", fields: ["fullName", "idNumber", "mobile", "email"] },
+  { title: "账户", fields: ["bankCard", "account"] },
+  { title: "企业", fields: ["companyName", "creditCode"] },
+  { title: "联系地址", fields: ["landline", "address", "postalCode"] }
+];
+const DISPLAY_FIELD_ORDER = FIELD_GROUPS.flatMap(function(group) {
+  return group.fields;
+});
+const COLUMN_PREFERENCES_STORAGE_KEY = "ctdp.dataManagerColumns.v1";
+const DEFAULT_COLUMNS = {
+  favorites: ["fullName", "idNumber", "mobile", "companyName"],
+  history: ["fullName", "idNumber", "mobile", "email", "companyName"]
+};
+const MONOSPACE_FIELDS = /* @__PURE__ */ new Set([
+  "creditCode",
+  "idNumber",
+  "bankCard",
+  "account",
+  "mobile",
+  "landline",
+  "postalCode"
+]);
+function isMonospaceField(fieldKey) {
+  return MONOSPACE_FIELDS.has(fieldKey);
+}
+function sortColumns(columns) {
+  return DISPLAY_FIELD_ORDER.filter(function(fieldKey) {
+    return columns.includes(fieldKey);
+  });
+}
+function toggleColumn(columns, fieldKey) {
+  if (columns.includes(fieldKey)) {
+    return columns.length > 1 ? columns.filter(function(item) {
+      return item !== fieldKey;
+    }) : columns;
+  }
+  return sortColumns(columns.concat(fieldKey));
+}
+function normalizeColumnPreferences(rawValue) {
+  const source = rawValue && typeof rawValue === "object" && !Array.isArray(rawValue) ? rawValue : {};
+  function readColumns(view) {
+    const value = source[view];
+    if (!Array.isArray(value)) return DEFAULT_COLUMNS[view].slice();
+    const columns = sortColumns(value.filter(function(item) {
+      return typeof item === "string" && FIELD_KEYS.includes(item);
+    }));
+    return columns.length ? columns : DEFAULT_COLUMNS[view].slice();
+  }
+  return { favorites: readColumns("favorites"), history: readColumns("history") };
+}
+function formatDisplayTime(value) {
+  const timestamp = Number(value);
+  if (!Number.isFinite(timestamp) || timestamp <= 0) return "时间未知";
+  return new Date(timestamp).toLocaleString("zh-CN");
+}
+function moveId(ids, id, targetId, placeBefore) {
+  if (id === targetId) return ids;
+  const next = ids.filter(function(item) {
+    return item !== id;
+  });
+  const targetIndex = next.indexOf(targetId);
+  if (targetIndex < 0) return ids;
+  next.splice(placeBefore ? targetIndex : targetIndex + 1, 0, id);
+  return next;
+}
+function shiftId(ids, id, offset) {
+  const currentIndex = ids.indexOf(id);
+  const nextIndex = currentIndex + offset;
+  if (currentIndex < 0 || nextIndex < 0 || nextIndex >= ids.length) return null;
+  const next = ids.slice();
+  next.splice(currentIndex, 1);
+  next.splice(nextIndex, 0, id);
+  return next;
+}
+const DEFAULT_FAVORITE_NAME = "常用数据";
+function getCustomFavoriteName(name) {
+  const trimmed = String(name || "").trim();
+  return trimmed === DEFAULT_FAVORITE_NAME ? "" : trimmed;
+}
+function getFavoriteTitle(entry) {
+  return getCustomFavoriteName(entry.name) || entry.profile.fullName || "未命名数据";
+}
+function tokenizeQuery(query) {
+  return String(query || "").toLowerCase().split(/\s+/).filter(Boolean);
+}
+function matchesQuery(profile, extraTexts, query) {
+  const tokens = tokenizeQuery(query);
+  if (!tokens.length) return true;
+  const haystack = FIELD_KEYS.map(function(fieldKey) {
+    return profile[fieldKey];
+  }).concat(extraTexts).join("\n").toLowerCase();
+  return tokens.every(function(token) {
+    return haystack.includes(token);
+  });
+}
+function splitHighlight(text2, query) {
+  const value = String(text2 || "");
+  const tokens = tokenizeQuery(query);
+  if (!value || !tokens.length) return [{ text: value, match: false }];
+  const lower = value.toLowerCase();
+  const marks = new Array(value.length).fill(false);
+  tokens.forEach(function(token) {
+    let index = lower.indexOf(token);
+    while (index >= 0) {
+      for (let offset = 0; offset < token.length; offset += 1) marks[index + offset] = true;
+      index = lower.indexOf(token, index + token.length);
+    }
+  });
+  const segments = [];
+  for (let index = 0; index < value.length; index += 1) {
+    const match = !!marks[index];
+    const last = segments[segments.length - 1];
+    if (last && last.match === match) {
+      last.text += value[index];
+    } else {
+      segments.push({ text: value[index] || "", match });
+    }
+  }
+  return segments;
+}
+const EXPORT_FILE_TYPE = "place-fill-data-records";
+const EXPORT_FILE_VERSION = 1;
+function buildExportPayload(scope, favorites, now) {
+  return {
+    type: EXPORT_FILE_TYPE,
+    version: EXPORT_FILE_VERSION,
+    scope,
+    exportedAt: now.toISOString(),
+    favorites: favorites.map(function(entry) {
+      return { name: entry.name, note: entry.note, profile: normalizeProfile(entry.profile) };
+    })
+  };
+}
+function pad2(value) {
+  return String(value).padStart(2, "0");
+}
+function buildExportFileName(scope, now) {
+  const stamp = String(now.getFullYear()) + pad2(now.getMonth() + 1) + pad2(now.getDate());
+  return "place-fill-" + (scope.replace(/[^a-z0-9._-]/gi, "-") || "data") + "-favorites-" + stamp + ".json";
+}
+function parseImportPayload(text2) {
+  let raw;
+  try {
+    raw = JSON.parse(String(text2 || "").replace(/^﻿/, ""));
+  } catch (_error) {
+    return { ok: false, error: "文件不是有效的 JSON" };
+  }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { ok: false, error: "文件格式不正确，请选择数据管理页导出的文件" };
+  }
+  const payload = raw;
+  if (payload.type !== EXPORT_FILE_TYPE || !Array.isArray(payload.favorites)) {
+    return { ok: false, error: "文件格式不正确，请选择数据管理页导出的文件" };
+  }
+  const favorites = payload.favorites.filter(function(item) {
+    return !!item && typeof item === "object" && !Array.isArray(item);
+  }).map(function(item) {
+    return {
+      name: String(item.name || "").trim(),
+      note: String(item.note || "").trim(),
+      profile: normalizeProfile(item.profile)
+    };
+  }).filter(function(item) {
+    return FIELD_KEYS.some(function(fieldKey) {
+      return item.profile[fieldKey] !== "";
+    });
+  });
+  if (!favorites.length) return { ok: false, error: "文件中没有可导入的常用数据" };
+  return { ok: true, sourceScope: normalizeScopeKey(String(payload.scope || "")), favorites };
+}
+function planImport(existing, incoming) {
+  const toCreate = [];
+  let duplicates = 0;
+  incoming.forEach(function(item) {
+    const seen = existing.some(function(entry) {
+      return isSameProfile(entry.profile, item.profile);
+    }) || toCreate.some(function(entry) {
+      return isSameProfile(entry.profile, item.profile);
+    });
+    if (seen) {
+      duplicates += 1;
+    } else {
+      toCreate.push(item);
+    }
+  });
+  return { toCreate, duplicates };
+}
+const FILE_SCOPE = "file:local";
+const SCOPE_PREFIXES = ["system:", "host:", "legacy:", "file:"];
+const IPV4_PATTERN = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+const LOCAL_HOSTNAMES = ["localhost", "127.0.0.1", "[::1]", "::1", "0.0.0.0"];
+function normalizeHostname(hostname) {
+  return String(hostname || "").trim().toLowerCase();
+}
+function classifyHost(hostname) {
+  const host = normalizeHostname(hostname);
+  if (!host) {
+    return "none";
+  }
+  if (LOCAL_HOSTNAMES.indexOf(host) !== -1 || host.endsWith(".localhost")) {
+    return "local";
+  }
+  if (IPV4_PATTERN.test(host) || host.indexOf(":") !== -1) {
+    return "ip";
+  }
+  return "domain";
+}
+function encodeHostname(hostname) {
+  const host = normalizeHostname(hostname);
+  if (host.indexOf(":") === -1 && host.charAt(0) !== "[") {
+    return host;
+  }
+  const bare = host.replace(/^\[/, "").replace(/\]$/, "");
+  return "v6-" + bare.replace(/:/g, "-");
+}
+function getFallbackScope(info) {
+  if (classifyHost(info.hostname) === "none") {
+    return FILE_SCOPE;
+  }
+  return "host:" + encodeHostname(info.hostname) + (info.port ? ":" + info.port : "");
+}
+function parseHostScope(scope) {
+  const parsed = parseScopeKey(scope);
+  if (!parsed || parsed.kind !== "host" || !parsed.value) {
+    return null;
+  }
+  const colon = parsed.value.indexOf(":");
+  const encoded = colon === -1 ? parsed.value : parsed.value.slice(0, colon);
+  return {
+    hostname: encoded.startsWith("v6-") ? "[" + encoded.slice(3).replace(/-/g, ":") + "]" : encoded,
+    port: colon === -1 ? "" : parsed.value.slice(colon + 1)
+  };
+}
+function buildSystemScope(id) {
+  return "system:" + id;
+}
+function parseScopeKey(scope) {
+  const text2 = String(scope || "");
+  if (text2.startsWith("file://")) return null;
+  for (const prefix of SCOPE_PREFIXES) {
+    if (text2.startsWith(prefix)) {
+      return { kind: prefix.slice(0, -1), value: text2.slice(prefix.length) };
+    }
+  }
+  return null;
+}
+function readPageInfo(loc) {
+  const query = {};
+  new URLSearchParams(loc.search || "").forEach(function(value, key) {
+    query[key] = value;
+  });
+  const segments = String(loc.pathname || "").split("/").filter(Boolean);
+  return {
+    protocol: loc.protocol,
+    hostname: normalizeHostname(loc.hostname),
+    port: loc.port || "",
+    query,
+    lastPath: segments.length ? segments[segments.length - 1] : ""
+  };
+}
+const DEFAULT_PORTS = { "http:": "80", "https:": "443" };
+function isSameHostAndPort(environment, info) {
+  if (encodeHostname(environment.hostname) !== encodeHostname(info.hostname)) {
+    return false;
+  }
+  const port = environment.port || "";
+  return port === (info.port || "") || !info.port && port === DEFAULT_PORTS[info.protocol];
+}
+function environmentMatches(environment, info) {
+  if (!isSameHostAndPort(environment, info)) {
+    return false;
+  }
+  const required = environment.query || {};
+  for (const key of Object.keys(required)) {
+    if (info.query[key] !== required[key]) {
+      return false;
+    }
+  }
+  return !environment.lastPath || environment.lastPath === info.lastPath;
+}
+function environmentConditionCount(environment) {
+  return Object.keys(environment.query || {}).length + (environment.lastPath ? 1 : 0);
+}
+function findBestEnvironmentMatches(systems, info) {
+  let best = [];
+  let conditions = -1;
+  for (const candidate of systems) {
+    for (const environment of candidate.environments) {
+      if (!environmentMatches(environment, info)) {
+        continue;
+      }
+      const count = environmentConditionCount(environment);
+      if (count > conditions) {
+        best = [candidate];
+        conditions = count;
+      } else if (count === conditions && best.indexOf(candidate) === -1) {
+        best.push(candidate);
+      }
+    }
+  }
+  return { systems: best, conditions };
+}
+function decideScope(input) {
+  const { systems, info } = input;
+  if (classifyHost(info.hostname) === "none") {
+    return { action: "fallback", candidateIds: [] };
+  }
+  const match = findBestEnvironmentMatches(systems, info);
+  if (match.systems.length === 1) {
+    return { action: "use", systemId: match.systems[0].id };
+  }
+  return {
+    action: "fallback",
+    candidateIds: match.systems.map(function(item) {
+      return item.id;
+    })
+  };
+}
+function parseScopeInput(input, currentScope, systems = []) {
+  const raw = String(input || "").trim();
+  if (!raw) return { scope: "", error: "请输入域名或网址" };
+  let url = null;
+  try {
+    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : "http://" + raw);
+  } catch (_error) {
+    url = null;
+  }
+  const hostname = url ? normalizeScopeKey(url.hostname) : "";
+  if (!url || !hostname || !hostname.includes(".") && classifyHost(hostname) !== "local") {
+    return { scope: "", error: "请输入有效的域名，例如 test.example.com" };
+  }
+  const info = readPageInfo(url);
+  const decision = decideScope({ systems, info });
+  const scope = decision.action === "use" ? buildSystemScope(decision.systemId) : getFallbackScope(info);
+  if (scope === normalizeScopeKey(currentScope)) return { scope: "", error: "不能复制到当前站点" };
+  return { scope, error: "" };
+}
+const TARGET_KIND_ORDER = ["system", "host", "file"];
+function targetKindRank(scope) {
+  const rank = TARGET_KIND_ORDER.indexOf(parseScopeKey(scope)?.kind || "host");
+  return rank === -1 ? TARGET_KIND_ORDER.length : rank;
+}
+function buildCopyTargets(summaries, systems, currentScope) {
+  const byScope = /* @__PURE__ */ new Map();
+  summaries.forEach(function(summary) {
+    byScope.set(summary.scope, summary);
+  });
+  systems.forEach(function(system) {
+    const scope = buildSystemScope(system.id);
+    if (!byScope.has(scope)) byScope.set(scope, { scope, favorites: 0, history: 0 });
+  });
+  return Array.from(byScope.values()).filter(function(summary) {
+    return summary.scope !== currentScope && parseScopeKey(summary.scope)?.kind !== "legacy";
+  }).sort(function(left, right) {
+    return targetKindRank(left.scope) - targetKindRank(right.scope);
+  });
+}
+function summarizeCopyResults(results, formatLabel = function(scope) {
+  return scope;
+}) {
+  const created = results.filter(function(result) {
+    return result.status === "created";
+  });
+  const skipped = results.filter(function(result) {
+    return result.status === "duplicate";
+  });
+  const skippedNames = skipped.length > 2 ? skipped.slice(0, 2).map(function(result) {
+    return formatLabel(result.scope);
+  }).join("、") + " 等 " + skipped.length + " 个站点" : skipped.map(function(result) {
+    return formatLabel(result.scope);
+  }).join("、");
+  if (!created.length) {
+    return { message: skippedNames + " 已存在相同数据，未重复复制", tone: "warning" };
+  }
+  const base = "已复制到 " + created.length + " 个站点";
+  return skipped.length ? { message: base + "；" + skippedNames + " 已存在相同数据，已跳过", tone: "success" } : { message: base, tone: "success" };
+}
+const DELETED_SYSTEM_LABEL = "已删除的系统";
+const LOCAL_FILE_LABEL = "本地文件";
+function formatScopeLabel(scope, systems) {
+  const parsed = parseScopeKey(scope);
+  if (!parsed) return scope;
+  if (parsed.kind === "system") {
+    const system = systems.find(function(item) {
+      return item.id === parsed.value;
+    });
+    if (!system) return DELETED_SYSTEM_LABEL;
+    return system.name.trim() || "未命名系统";
+  }
+  if (parsed.kind === "legacy") return parsed.value + "（旧数据）";
+  if (parsed.kind === "file") return LOCAL_FILE_LABEL;
+  return parsed.value;
+}
+const SYSTEM_PROFILES_STORAGE_KEY = "ctdp.systemProfiles.v1";
+const SITE_FEATURE_STORAGE_KEY = "ctdp.siteFeatureEnabled.v1";
+const OVERRIDES_STORAGE_KEY = "ctdp.smartFillOverrides.v1";
+function getStorageArea$1(env) {
+  try {
+    if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) return chrome.storage.local;
+  } catch (_error) {
+  }
+  return null;
+}
+function readStorageValue(env, key) {
+  const storageArea = getStorageArea$1();
+  if (!storageArea) return Promise.resolve(void 0);
+  return new Promise(function(resolve) {
+    storageArea.get([key], function(result) {
+      resolve(result ? result[key] : void 0);
+    });
+  });
+}
+function generateId(env) {
+  if (env && typeof env.createId === "function") return env.createId();
+  let raw = "";
+  try {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") raw = crypto.randomUUID();
+  } catch (_error) {
+  }
+  if (!raw) raw = Date.now().toString(36) + "-" + Math.floor(Math.random() * 1e9).toString(36);
+  return raw.toLowerCase().replace(/[^a-z0-9-]/g, "");
+}
+function asRecord(value) {
+  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+}
+function text(value) {
+  return typeof value === "string" ? value : "";
+}
+function normalizeEnvironment(raw) {
+  const record = asRecord(raw);
+  const hostname = text(record.hostname).trim().toLowerCase();
+  if (!hostname) return null;
+  const query = {};
+  Object.entries(asRecord(record.query)).forEach(function([key, value]) {
+    if (typeof value === "string") query[key] = value;
+  });
+  return {
+    id: text(record.id),
+    hostname,
+    port: text(record.port),
+    query,
+    lastPath: text(record.lastPath),
+    createdAt: Number(record.createdAt) || 0
+  };
+}
+function normalizeSystemProfile(raw) {
+  const record = asRecord(raw);
+  const id = text(record.id).trim();
+  if (!id) return null;
+  return {
+    id,
+    name: text(record.name),
+    environments: (Array.isArray(record.environments) ? record.environments : []).map(normalizeEnvironment).filter(function(item) {
+      return item !== null;
+    }),
+    createdAt: Number(record.createdAt) || 0,
+    updatedAt: Number(record.updatedAt) || 0
+  };
+}
+async function readSystems(env) {
+  const stored = await readStorageValue(env, SYSTEM_PROFILES_STORAGE_KEY);
+  if (!Array.isArray(stored)) return [];
+  return stored.map(normalizeSystemProfile).filter(function(item) {
+    return item !== null;
+  });
+}
+const SYSTEM_STATUS_LABELS = {
+  enabled: "启用",
+  disabled: "已停用"
+};
+const HOSTNAME_PATTERN = /^(?:\[[0-9a-f:]+\]|[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)$/;
+const PORT_PATTERN = /^\d{1,5}$/;
+function getSystemStatus(system, enabledMap) {
+  return enabledMap["system:" + system.id] === true ? "enabled" : "disabled";
+}
+function getSystemRouteParam(view, selectedSystemId, pendingRouteSystemId) {
+  if (view !== "systems") return "";
+  return selectedSystemId || pendingRouteSystemId || "";
+}
+function formatEnvironment(environment) {
+  const query = Object.keys(environment.query).map(function(key) {
+    return key + "=" + environment.query[key];
+  });
+  return environment.hostname + (environment.port ? ":" + environment.port : "") + (environment.lastPath ? "/…/" + environment.lastPath : "") + (query.length ? "?" + query.join("&") : "");
+}
+function matchesSystemQuery(system, query) {
+  const tokens = tokenizeQuery(query);
+  if (!tokens.length) return true;
+  const haystack = [system.name].concat(system.environments.map(formatEnvironment)).join("\n").toLowerCase();
+  return tokens.every(function(token) {
+    return haystack.includes(token);
+  });
+}
+function countAnnotationsBySystem(overrides) {
+  const counts = {};
+  if (!overrides || typeof overrides !== "object" || Array.isArray(overrides)) return counts;
+  const prefix = "system:";
+  Object.keys(overrides).forEach(function(key) {
+    if (!key.startsWith(prefix)) return;
+    const end = key.indexOf("::");
+    if (end <= prefix.length) return;
+    const id = key.slice(prefix.length, end);
+    counts[id] = (counts[id] || 0) + 1;
+  });
+  return counts;
+}
+function getDeleteTargets(system) {
+  const scopes = [];
+  system.environments.forEach(function(environment) {
+    const scope = getFallbackScope({ hostname: environment.hostname, port: environment.port });
+    if (!scopes.includes(scope)) scopes.push(scope);
+  });
+  if (!scopes.length) scopes.push(FILE_SCOPE);
+  return scopes.map(function(scope) {
+    return { scope, label: formatScopeLabel(scope, []) };
+  });
+}
+function createEnvironmentDraft(environment) {
+  return {
+    id: environment ? environment.id : "",
+    hostname: environment ? environment.hostname : "",
+    port: environment ? environment.port : "",
+    lastPath: environment ? environment.lastPath : "",
+    query: environment ? Object.keys(environment.query).map(function(key) {
+      return { key, value: environment.query[key] || "" };
+    }) : [],
+    createdAt: environment ? environment.createdAt : 0
+  };
+}
+function createBlankEnvironmentDraft() {
+  return createEnvironmentDraft(null);
+}
+function createSystemDraft(system, hostScope = "") {
+  if (!system) {
+    return { name: "", environments: [{ ...createEnvironmentDraft(null), ...parseHostScope(hostScope) }] };
+  }
+  return {
+    name: system.name,
+    environments: system.environments.map(createEnvironmentDraft)
+  };
+}
+function cleanLastPath(value) {
+  return value.trim().replace(/^\/+|\/+$/g, "");
+}
+function cleanQuery(rows) {
+  return rows.map(function(row) {
+    return { key: row.key.trim(), value: row.value.trim() };
+  }).filter(function(row) {
+    return row.key !== "" || row.value !== "";
+  });
+}
+function validateSystemDraft(draft) {
+  if (!draft.name.trim()) return "请填写系统名称";
+  if (!draft.environments.length) return "至少需要一条环境记录";
+  for (let index = 0; index < draft.environments.length; index += 1) {
+    const environment = draft.environments[index];
+    const label = "环境 " + (index + 1);
+    const hostname = environment.hostname.trim().toLowerCase();
+    if (!hostname) return label + " 的 hostname 不能为空";
+    if (!HOSTNAME_PATTERN.test(hostname)) return label + " 的 hostname 无效，请只填写主机名，例如 test.example.com";
+    const port = environment.port.trim();
+    if (port && !PORT_PATTERN.test(port)) return label + " 的端口必须是数字";
+    if (cleanLastPath(environment.lastPath).includes("/")) return label + " 的末端 path 只需填写最后一段";
+    const seen = /* @__PURE__ */ new Set();
+    for (const row of cleanQuery(environment.query)) {
+      if (!row.key) return label + " 的标识参数缺少参数名";
+      if (seen.has(row.key)) return label + " 的参数名「" + row.key + "」重复";
+      seen.add(row.key);
+    }
+  }
+  return "";
+}
+function buildSystemFromDraft(draft, existing, options = {}) {
+  const createId2 = options.createId || generateId;
+  const now = (options.now || Date.now)();
+  return {
+    id: existing ? existing.id : createId2(),
+    name: draft.name.trim(),
+    environments: draft.environments.map(function(environment) {
+      const query = {};
+      cleanQuery(environment.query).forEach(function(row) {
+        query[row.key] = row.value;
+      });
+      const isNew = !environment.id;
+      return {
+        id: isNew ? createId2() : environment.id,
+        hostname: environment.hostname.trim().toLowerCase(),
+        port: environment.port.trim(),
+        query,
+        lastPath: cleanLastPath(environment.lastPath),
+        createdAt: isNew ? now : environment.createdAt
+      };
+    }),
+    createdAt: existing ? existing.createdAt : now,
+    updatedAt: existing ? existing.updatedAt : now
+  };
+}
+function canonicalDraft(draft) {
+  return JSON.stringify({
+    name: draft.name.trim(),
+    environments: draft.environments.map(function(environment) {
+      return {
+        id: environment.id,
+        hostname: environment.hostname.trim().toLowerCase(),
+        port: environment.port.trim(),
+        lastPath: cleanLastPath(environment.lastPath),
+        query: cleanQuery(environment.query)
+      };
+    })
+  });
+}
+function isSameSystemDraft(left, right) {
+  return canonicalDraft(left) === canonicalDraft(right);
+}
 var S$4 = function(t2, e2, r2) {
   return null == t2 ? null : A$7(A$7(t2).map(e2.bind(r2)));
 }, C$1 = { map: S$4, forEach: S$4, count: function(t2) {
@@ -2022,988 +3038,18 @@ const c = {
   return /* @__PURE__ */ u$7("span", { className: I$2(P.title, l2), style: o2, children: /* @__PURE__ */ u$7(b2, { fontSize: c[i2], color: e2, children: t2 }) });
 };
 h.displayName = "Title";
-const FIELD_DEFINITIONS = [
-  { key: "creditCode", label: "统一社会信用代码" },
-  { key: "companyName", label: "公司名称" },
-  { key: "fullName", label: "姓名" },
-  { key: "idNumber", label: "身份证号" },
-  { key: "bankCard", label: "银行卡号" },
-  { key: "account", label: "账号" },
-  { key: "mobile", label: "手机号" },
-  { key: "email", label: "邮箱" },
-  { key: "landline", label: "固定电话" },
-  { key: "address", label: "地址" },
-  { key: "postalCode", label: "邮政编码" }
-];
-const FIELD_KEYS = FIELD_DEFINITIONS.map(function(definition) {
-  return definition.key;
-});
-function getFieldLabel(fieldKey) {
-  const definition = FIELD_DEFINITIONS.find(function(item) {
-    return item.key === fieldKey;
-  });
-  return definition ? definition.label : fieldKey;
+function AppShell(props) {
+  return /* @__PURE__ */ u$7(i$a, { type: "default", className: "dm-app", children: props.children });
 }
-function createEmptyProfile() {
-  return Object.fromEntries(
-    FIELD_KEYS.map(function(fieldKey) {
-      return [fieldKey, ""];
-    })
-  );
+function Badge(props) {
+  return /* @__PURE__ */ u$7(v, { size: "small", color: "app-yellow", className: "dm-badge", children: props.children });
 }
-function normalizeProfile(profile) {
-  const nextProfile = createEmptyProfile();
-  FIELD_KEYS.forEach(function(fieldKey) {
-    const value = profile && typeof profile[fieldKey] === "string" ? profile[fieldKey] : "";
-    nextProfile[fieldKey] = String(value || "");
-  });
-  return nextProfile;
-}
-function formatProfileForCopy(profile) {
-  const normalized = normalizeProfile(profile);
-  return FIELD_DEFINITIONS.map(function(definition) {
-    return definition.label + "：" + normalized[definition.key];
-  }).join("\n");
-}
-const GENERATED_PROFILES_STORAGE_KEY = "ctdp.generatedProfiles.v1";
-const FAVORITE_PROFILES_STORAGE_KEY = "ctdp.favoriteProfiles.v1";
-const MAX_GENERATED_RECORDS = 30;
-function getStorageArea$2(env) {
-  try {
-    if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) return chrome.storage.local;
-  } catch (_error) {
-  }
-  return null;
-}
-function readStorageValue$1(storageArea, key) {
-  if (!storageArea) return Promise.resolve(void 0);
-  return new Promise(function(resolve) {
-    storageArea.get([key], function(result) {
-      resolve(result ? result[key] : void 0);
-    });
-  });
-}
-function writeStorageValue(storageArea, key, value) {
-  if (!storageArea) return Promise.resolve();
-  return new Promise(function(resolve) {
-    storageArea.set({ [key]: value }, function() {
-      resolve();
-    });
-  });
-}
-function normalizeTimestamp(value) {
-  const raw = String(value || "").trim();
-  return /^\d+$/.test(raw) ? raw : "0";
-}
-function normalizeId(value) {
-  const raw = String(value || "").trim();
-  return raw || "record-0";
-}
-function createId(now, random) {
-  return String(now) + "-" + Math.floor(random() * 1e6).toString(36);
-}
-function createUniqueId(now, random, usedIds) {
-  const baseId = createId(now, random);
-  let id = baseId;
-  for (let suffix = 1; usedIds.has(id); suffix += 1) id = baseId + "-" + suffix;
-  usedIds.add(id);
-  return id;
-}
-function collectIds(entries) {
-  return new Set(entries.map(function(entry) {
-    return entry.id;
-  }));
-}
-function normalizeScopeKey(value) {
-  const normalized = String(value || "").trim().toLowerCase();
-  if (!normalized) return "";
-  if (normalized.includes("://")) return "";
-  if (/[/?#]/.test(normalized)) return "";
-  if (!/^[a-z0-9.\-:]+$/i.test(normalized)) return "";
-  return normalized;
-}
-function normalizeGeneratedProfilesMap(rawValue) {
-  if (!rawValue || typeof rawValue !== "object" || Array.isArray(rawValue)) return {};
-  const nextMap = {};
-  Object.entries(rawValue).forEach(function([scope, entries]) {
-    const normalizedScope = normalizeScopeKey(scope);
-    if (!normalizedScope || !Array.isArray(entries)) return;
-    nextMap[normalizedScope] = entries.filter(function(entry) {
-      return !!entry && typeof entry === "object" && !Array.isArray(entry);
-    }).map(function(entry) {
-      const current = entry;
-      return {
-        createdAt: normalizeTimestamp(current.createdAt),
-        id: normalizeId(current.id),
-        profile: normalizeProfile(current.profile)
-      };
-    }).sort(function(left, right) {
-      return Number(right.createdAt) - Number(left.createdAt);
-    }).slice(0, MAX_GENERATED_RECORDS);
-  });
-  return nextMap;
-}
-function normalizeFavoriteProfilesMap(rawValue) {
-  if (!rawValue || typeof rawValue !== "object" || Array.isArray(rawValue)) return {};
-  const nextMap = {};
-  Object.entries(rawValue).forEach(function([scope, entries]) {
-    const normalizedScope = normalizeScopeKey(scope);
-    if (!normalizedScope || !Array.isArray(entries)) return;
-    nextMap[normalizedScope] = entries.filter(function(entry) {
-      return !!entry && typeof entry === "object" && !Array.isArray(entry);
-    }).map(function(entry) {
-      const current = entry;
-      const createdAt = normalizeTimestamp(current.createdAt);
-      const updatedAt = normalizeTimestamp(current.updatedAt || current.createdAt);
-      return {
-        createdAt,
-        id: normalizeId(current.id),
-        name: String(current.name || "").trim() || "常用数据",
-        note: String(current.note || "").trim(),
-        profile: normalizeProfile(current.profile),
-        updatedAt
-      };
-    });
-  });
-  return nextMap;
-}
-function isSameProfile(left, right) {
-  return FIELD_KEYS.every(function(fieldKey) {
-    return left[fieldKey] === right[fieldKey];
-  });
-}
-async function readGeneratedProfilesMap(env) {
-  return normalizeGeneratedProfilesMap(await readStorageValue$1(getStorageArea$2(), GENERATED_PROFILES_STORAGE_KEY));
-}
-async function readFavoriteProfilesMap(env) {
-  return normalizeFavoriteProfilesMap(await readStorageValue$1(getStorageArea$2(), FAVORITE_PROFILES_STORAGE_KEY));
-}
-async function writeFavoriteProfilesMap(nextMap, env) {
-  await writeStorageValue(getStorageArea$2(), FAVORITE_PROFILES_STORAGE_KEY, nextMap);
-}
-async function readGeneratedProfiles(scope, env) {
-  const normalizedScope = normalizeScopeKey(scope);
-  if (!normalizedScope) return [];
-  const records = await readGeneratedProfilesMap();
-  return records[normalizedScope] ? records[normalizedScope].slice() : [];
-}
-async function readFavoriteProfiles(scope, env) {
-  const normalizedScope = normalizeScopeKey(scope);
-  if (!normalizedScope) return [];
-  const favoritesMap = await readFavoriteProfilesMap();
-  return favoritesMap[normalizedScope] ? favoritesMap[normalizedScope].slice() : [];
-}
-async function reorderFavoriteProfiles(scope, orderedIds, env) {
-  const normalizedScope = normalizeScopeKey(scope);
-  if (!normalizedScope) return [];
-  const favoritesMap = await readFavoriteProfilesMap();
-  const currentEntries = favoritesMap[normalizedScope] ? favoritesMap[normalizedScope].slice() : [];
-  const entriesById = new Map(currentEntries.map(function(entry) {
-    return [entry.id, entry];
-  }));
-  const nextEntries = [];
-  orderedIds.forEach(function(id) {
-    const entry = entriesById.get(id);
-    if (!entry) return;
-    nextEntries.push(entry);
-    entriesById.delete(id);
-  });
-  favoritesMap[normalizedScope] = nextEntries.concat(Array.from(entriesById.values()));
-  await writeFavoriteProfilesMap(favoritesMap);
-  return favoritesMap[normalizedScope].slice();
-}
-async function createFavoriteProfile(scope, input, env) {
-  const normalizedScope = normalizeScopeKey(scope);
-  if (!normalizedScope) {
-    throw new Error("Invalid scope");
-  }
-  const normalizedProfile = normalizeProfile(input.profile);
-  const favoritesMap = await readFavoriteProfilesMap();
-  const currentEntries = favoritesMap[normalizedScope] ? favoritesMap[normalizedScope].slice() : [];
-  const existingFavorite = currentEntries.find(function(entry2) {
-    return isSameProfile(entry2.profile, normalizedProfile);
-  });
-  if (existingFavorite) return existingFavorite;
-  const now = Date.now();
-  const random = Math.random;
-  const entry = {
-    createdAt: String(now),
-    id: createId(now, random),
-    name: String(input.name || "").trim() || "常用数据",
-    note: String(input.note || "").trim(),
-    profile: normalizedProfile,
-    updatedAt: String(now)
-  };
-  favoritesMap[normalizedScope] = [entry].concat(currentEntries);
-  await writeFavoriteProfilesMap(favoritesMap);
-  return entry;
-}
-async function updateFavoriteProfile(scope, id, input, env) {
-  const normalizedScope = normalizeScopeKey(scope);
-  if (!normalizedScope || !id) return null;
-  const now = Date.now();
-  const favoritesMap = await readFavoriteProfilesMap();
-  const currentEntries = favoritesMap[normalizedScope] ? favoritesMap[normalizedScope].slice() : [];
-  const entryIndex = currentEntries.findIndex(function(entry) {
-    return entry.id === id;
-  });
-  if (entryIndex === -1) return null;
-  const currentEntry = currentEntries[entryIndex];
-  if (!currentEntry) return null;
-  const nextEntry = {
-    createdAt: currentEntry.createdAt,
-    id: currentEntry.id,
-    name: String(input.name || "").trim() || currentEntry.name,
-    note: Object.prototype.hasOwnProperty.call(input, "note") ? String(input.note || "").trim() : currentEntry.note,
-    profile: normalizeProfile(input.profile),
-    updatedAt: String(now)
-  };
-  currentEntries[entryIndex] = nextEntry;
-  favoritesMap[normalizedScope] = currentEntries;
-  await writeFavoriteProfilesMap(favoritesMap);
-  return nextEntry;
-}
-async function deleteFavoriteProfile(scope, id, env) {
-  const normalizedScope = normalizeScopeKey(scope);
-  if (!normalizedScope || !id) return false;
-  const favoritesMap = await readFavoriteProfilesMap();
-  const currentEntries = favoritesMap[normalizedScope] ? favoritesMap[normalizedScope].slice() : [];
-  const nextEntries = currentEntries.filter(function(entry) {
-    return entry.id !== id;
-  });
-  if (nextEntries.length === currentEntries.length) return false;
-  favoritesMap[normalizedScope] = nextEntries;
-  await writeFavoriteProfilesMap(favoritesMap);
-  return true;
-}
-async function createFavoriteFromHistory(scope, historyId, name = "", env) {
-  const normalizedScope = normalizeScopeKey(scope);
-  if (!normalizedScope || !historyId) return null;
-  const records = await readGeneratedProfiles(normalizedScope);
-  const historyEntry = records.find(function(entry) {
-    return entry.id === historyId;
-  });
-  if (!historyEntry) return null;
-  return createFavoriteProfile(normalizedScope, { name, profile: historyEntry.profile });
-}
-async function listScopeSummaries(env) {
-  const generatedMap = await readGeneratedProfilesMap();
-  const favoriteMap = await readFavoriteProfilesMap();
-  return Array.from(new Set(Object.keys(generatedMap).concat(Object.keys(favoriteMap)))).sort().map(function(scope) {
-    return {
-      favorites: (favoriteMap[scope] || []).length,
-      history: (generatedMap[scope] || []).length,
-      scope
-    };
-  });
-}
-async function copyFavoriteToScopes(scope, favoriteId, targetScopes, env) {
-  const normalizedScope = normalizeScopeKey(scope);
-  if (!normalizedScope || !favoriteId) return null;
-  const favoritesMap = await readFavoriteProfilesMap();
-  const source = (favoritesMap[normalizedScope] || []).find(function(entry) {
-    return entry.id === favoriteId;
-  });
-  if (!source) return null;
-  const targets = Array.from(new Set(targetScopes.map(normalizeScopeKey))).filter(function(target) {
-    return !!target && target !== normalizedScope;
-  });
-  const now = Date.now();
-  const random = Math.random;
-  const results = targets.map(function(target) {
-    const currentEntries = favoritesMap[target] ? favoritesMap[target].slice() : [];
-    const exists = currentEntries.some(function(entry) {
-      return isSameProfile(entry.profile, source.profile);
-    });
-    if (exists) return { scope: target, status: "duplicate" };
-    const copied = {
-      createdAt: String(now),
-      id: createUniqueId(now, random, collectIds(currentEntries)),
-      name: source.name,
-      note: source.note,
-      profile: normalizeProfile(source.profile),
-      updatedAt: String(now)
-    };
-    favoritesMap[target] = [copied].concat(currentEntries);
-    return { scope: target, status: "created" };
-  });
-  if (results.some(function(result) {
-    return result.status === "created";
-  })) {
-    await writeFavoriteProfilesMap(favoritesMap);
-  }
-  return results;
-}
-async function importFavoriteProfiles(scope, inputs, env) {
-  const normalizedScope = normalizeScopeKey(scope);
-  if (!normalizedScope) throw new Error("Invalid scope");
-  const favoritesMap = await readFavoriteProfilesMap();
-  const currentEntries = favoritesMap[normalizedScope] ? favoritesMap[normalizedScope].slice() : [];
-  const now = Date.now();
-  const random = Math.random;
-  const created = [];
-  const usedIds = collectIds(currentEntries);
-  let skipped = 0;
-  inputs.forEach(function(input) {
-    const profile = normalizeProfile(input.profile);
-    const exists = currentEntries.concat(created).some(function(entry) {
-      return isSameProfile(entry.profile, profile);
-    });
-    if (exists) {
-      skipped += 1;
-      return;
-    }
-    created.push({
-      createdAt: String(now),
-      id: createUniqueId(now, random, usedIds),
-      name: String(input.name || "").trim() || "常用数据",
-      note: String(input.note || "").trim(),
-      profile,
-      updatedAt: String(now)
-    });
-  });
-  if (created.length) {
-    favoritesMap[normalizedScope] = currentEntries.concat(created);
-    await writeFavoriteProfilesMap(favoritesMap);
-  }
-  return { created, skipped };
-}
-const DATA_MANAGER_PAGE_PATH = "data-manager.html";
-function normalizeDataManagerView(value) {
-  const normalized = String(value || "").trim().toLowerCase();
-  if (normalized === "history" || normalized === "systems") return normalized;
-  return "favorites";
-}
-function normalizeSystemId(value) {
-  const normalized = String(value || "").trim().toLowerCase();
-  return /^[a-z0-9-]+$/.test(normalized) ? normalized : "";
-}
-function parseDataManagerPageLocation(search) {
-  const params = typeof search === "string" ? new URLSearchParams(search) : search;
-  return {
-    scope: normalizeScopeKey(params.get("scope") || ""),
-    view: normalizeDataManagerView(params.get("view")),
-    systemId: normalizeSystemId(params.get("system"))
-  };
-}
-function buildDataManagerPageUrl(baseUrl, scope, view, systemId) {
-  const url = new URL(DATA_MANAGER_PAGE_PATH, baseUrl);
-  const normalizedScope = normalizeScopeKey(scope);
-  const normalizedView = normalizeDataManagerView(view);
-  const normalizedSystemId = normalizeSystemId(systemId);
-  if (normalizedScope) {
-    url.searchParams.set("scope", normalizedScope);
-  } else {
-    url.searchParams.delete("scope");
-  }
-  url.searchParams.set("view", normalizedView);
-  if (normalizedSystemId) url.searchParams.set("system", normalizedSystemId);
-  return url.toString();
-}
-async function copyText(text2) {
-  try {
-    await navigator.clipboard.writeText(text2);
-    return true;
-  } catch (_error) {
-    const textarea = document.createElement("textarea");
-    textarea.value = text2;
-    textarea.setAttribute("readonly", "");
-    textarea.style.position = "fixed";
-    textarea.style.opacity = "0";
-    document.body.appendChild(textarea);
-    textarea.select();
-    let copied = false;
-    try {
-      copied = document.execCommand("copy");
-    } catch (_execError) {
-      copied = false;
-    }
-    textarea.remove();
-    return copied;
-  }
-}
-const FIELD_GROUPS = [
-  { title: "个人", fields: ["fullName", "idNumber", "mobile", "email"] },
-  { title: "账户", fields: ["bankCard", "account"] },
-  { title: "企业", fields: ["companyName", "creditCode"] },
-  { title: "联系地址", fields: ["landline", "address", "postalCode"] }
-];
-const DISPLAY_FIELD_ORDER = FIELD_GROUPS.flatMap(function(group) {
-  return group.fields;
-});
-const COLUMN_PREFERENCES_STORAGE_KEY = "ctdp.dataManagerColumns.v1";
-const DEFAULT_COLUMNS = {
-  favorites: ["fullName", "idNumber", "mobile", "companyName"],
-  history: ["fullName", "idNumber", "mobile", "email", "companyName"]
+const STATUS_COLORS = {
+  success: "app-green",
+  neutral: "default"
 };
-const MONOSPACE_FIELDS = /* @__PURE__ */ new Set([
-  "creditCode",
-  "idNumber",
-  "bankCard",
-  "account",
-  "mobile",
-  "landline",
-  "postalCode"
-]);
-function isMonospaceField(fieldKey) {
-  return MONOSPACE_FIELDS.has(fieldKey);
-}
-function sortColumns(columns) {
-  return DISPLAY_FIELD_ORDER.filter(function(fieldKey) {
-    return columns.includes(fieldKey);
-  });
-}
-function toggleColumn(columns, fieldKey) {
-  if (columns.includes(fieldKey)) {
-    return columns.length > 1 ? columns.filter(function(item) {
-      return item !== fieldKey;
-    }) : columns;
-  }
-  return sortColumns(columns.concat(fieldKey));
-}
-function normalizeColumnPreferences(rawValue) {
-  const source = rawValue && typeof rawValue === "object" && !Array.isArray(rawValue) ? rawValue : {};
-  function readColumns(view) {
-    const value = source[view];
-    if (!Array.isArray(value)) return DEFAULT_COLUMNS[view].slice();
-    const columns = sortColumns(value.filter(function(item) {
-      return typeof item === "string" && FIELD_KEYS.includes(item);
-    }));
-    return columns.length ? columns : DEFAULT_COLUMNS[view].slice();
-  }
-  return { favorites: readColumns("favorites"), history: readColumns("history") };
-}
-function formatDisplayTime(value) {
-  const timestamp = Number(value);
-  if (!Number.isFinite(timestamp) || timestamp <= 0) return "时间未知";
-  return new Date(timestamp).toLocaleString("zh-CN");
-}
-function moveId(ids, id, targetId, placeBefore) {
-  if (id === targetId) return ids;
-  const next = ids.filter(function(item) {
-    return item !== id;
-  });
-  const targetIndex = next.indexOf(targetId);
-  if (targetIndex < 0) return ids;
-  next.splice(placeBefore ? targetIndex : targetIndex + 1, 0, id);
-  return next;
-}
-function shiftId(ids, id, offset) {
-  const currentIndex = ids.indexOf(id);
-  const nextIndex = currentIndex + offset;
-  if (currentIndex < 0 || nextIndex < 0 || nextIndex >= ids.length) return null;
-  const next = ids.slice();
-  next.splice(currentIndex, 1);
-  next.splice(nextIndex, 0, id);
-  return next;
-}
-const DEFAULT_FAVORITE_NAME = "常用数据";
-function getCustomFavoriteName(name) {
-  const trimmed = String(name || "").trim();
-  return trimmed === DEFAULT_FAVORITE_NAME ? "" : trimmed;
-}
-function getFavoriteTitle(entry) {
-  return getCustomFavoriteName(entry.name) || entry.profile.fullName || "未命名数据";
-}
-function tokenizeQuery(query) {
-  return String(query || "").toLowerCase().split(/\s+/).filter(Boolean);
-}
-function matchesQuery(profile, extraTexts, query) {
-  const tokens = tokenizeQuery(query);
-  if (!tokens.length) return true;
-  const haystack = FIELD_KEYS.map(function(fieldKey) {
-    return profile[fieldKey];
-  }).concat(extraTexts).join("\n").toLowerCase();
-  return tokens.every(function(token) {
-    return haystack.includes(token);
-  });
-}
-function splitHighlight(text2, query) {
-  const value = String(text2 || "");
-  const tokens = tokenizeQuery(query);
-  if (!value || !tokens.length) return [{ text: value, match: false }];
-  const lower = value.toLowerCase();
-  const marks = new Array(value.length).fill(false);
-  tokens.forEach(function(token) {
-    let index = lower.indexOf(token);
-    while (index >= 0) {
-      for (let offset = 0; offset < token.length; offset += 1) marks[index + offset] = true;
-      index = lower.indexOf(token, index + token.length);
-    }
-  });
-  const segments = [];
-  for (let index = 0; index < value.length; index += 1) {
-    const match = !!marks[index];
-    const last = segments[segments.length - 1];
-    if (last && last.match === match) {
-      last.text += value[index];
-    } else {
-      segments.push({ text: value[index] || "", match });
-    }
-  }
-  return segments;
-}
-const EXPORT_FILE_TYPE = "place-fill-data-records";
-const EXPORT_FILE_VERSION = 1;
-function buildExportPayload(scope, favorites, now) {
-  return {
-    type: EXPORT_FILE_TYPE,
-    version: EXPORT_FILE_VERSION,
-    scope,
-    exportedAt: now.toISOString(),
-    favorites: favorites.map(function(entry) {
-      return { name: entry.name, note: entry.note, profile: normalizeProfile(entry.profile) };
-    })
-  };
-}
-function pad2(value) {
-  return String(value).padStart(2, "0");
-}
-function buildExportFileName(scope, now) {
-  const stamp = String(now.getFullYear()) + pad2(now.getMonth() + 1) + pad2(now.getDate());
-  return "place-fill-" + (scope.replace(/[^a-z0-9._-]/gi, "-") || "data") + "-favorites-" + stamp + ".json";
-}
-function parseImportPayload(text2) {
-  let raw;
-  try {
-    raw = JSON.parse(String(text2 || "").replace(/^﻿/, ""));
-  } catch (_error) {
-    return { ok: false, error: "文件不是有效的 JSON" };
-  }
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    return { ok: false, error: "文件格式不正确，请选择数据管理页导出的文件" };
-  }
-  const payload = raw;
-  if (payload.type !== EXPORT_FILE_TYPE || !Array.isArray(payload.favorites)) {
-    return { ok: false, error: "文件格式不正确，请选择数据管理页导出的文件" };
-  }
-  const favorites = payload.favorites.filter(function(item) {
-    return !!item && typeof item === "object" && !Array.isArray(item);
-  }).map(function(item) {
-    return {
-      name: String(item.name || "").trim(),
-      note: String(item.note || "").trim(),
-      profile: normalizeProfile(item.profile)
-    };
-  }).filter(function(item) {
-    return FIELD_KEYS.some(function(fieldKey) {
-      return item.profile[fieldKey] !== "";
-    });
-  });
-  if (!favorites.length) return { ok: false, error: "文件中没有可导入的常用数据" };
-  return { ok: true, sourceScope: normalizeScopeKey(String(payload.scope || "")), favorites };
-}
-function planImport(existing, incoming) {
-  const toCreate = [];
-  let duplicates = 0;
-  incoming.forEach(function(item) {
-    const seen = existing.some(function(entry) {
-      return isSameProfile(entry.profile, item.profile);
-    }) || toCreate.some(function(entry) {
-      return isSameProfile(entry.profile, item.profile);
-    });
-    if (seen) {
-      duplicates += 1;
-    } else {
-      toCreate.push(item);
-    }
-  });
-  return { toCreate, duplicates };
-}
-const GENERIC_TITLES = ["vite app", "react app", "vue app", "document", "untitled"];
-const FILE_SCOPE = "file:local";
-const SCOPE_PREFIXES = ["system:", "host:", "legacy:", "file:"];
-const IPV4_PATTERN = /^\d{1,3}(?:\.\d{1,3}){3}$/;
-const LOCAL_HOSTNAMES = ["localhost", "127.0.0.1", "[::1]", "::1", "0.0.0.0"];
-function normalizeHostname(hostname) {
-  return String(hostname || "").trim().toLowerCase();
-}
-function classifyHost(hostname) {
-  const host = normalizeHostname(hostname);
-  if (!host) {
-    return "none";
-  }
-  if (LOCAL_HOSTNAMES.indexOf(host) !== -1 || host.endsWith(".localhost")) {
-    return "local";
-  }
-  if (IPV4_PATTERN.test(host) || host.indexOf(":") !== -1) {
-    return "ip";
-  }
-  return "domain";
-}
-function encodeHostname(hostname) {
-  const host = normalizeHostname(hostname);
-  if (host.indexOf(":") === -1 && host.charAt(0) !== "[") {
-    return host;
-  }
-  const bare = host.replace(/^\[/, "").replace(/\]$/, "");
-  return "v6-" + bare.replace(/:/g, "-");
-}
-function getFallbackScope(info) {
-  const kind = classifyHost(info.hostname);
-  if (kind === "none") {
-    return FILE_SCOPE;
-  }
-  const encoded = encodeHostname(info.hostname);
-  if (kind === "local" && info.port) {
-    return "host:" + encoded + ":" + info.port;
-  }
-  return "host:" + encoded;
-}
-function buildSystemScope(id) {
-  return "system:" + id;
-}
-function parseScopeKey(scope) {
-  const text2 = String(scope || "");
-  if (text2.startsWith("file://")) return null;
-  for (const prefix of SCOPE_PREFIXES) {
-    if (text2.startsWith(prefix)) {
-      return { kind: prefix.slice(0, -1), value: text2.slice(prefix.length) };
-    }
-  }
-  return null;
-}
-function isGenericTitle(title) {
-  const normalized = String(title || "").trim().toLowerCase();
-  return normalized === "" || GENERIC_TITLES.indexOf(normalized) !== -1;
-}
-function findOwningSystem(systems, hostname, port) {
-  const local = classifyHost(hostname) === "local";
-  const encoded = encodeHostname(hostname);
-  const owners = systems.filter(function(system) {
-    return system.environments.some(function(environment) {
-      return encodeHostname(environment.hostname) === encoded && (!local || (environment.port || "") === port);
-    });
-  });
-  return owners.length === 1 ? owners[0] : null;
-}
-function parseScopeInput(input, currentScope, systems = []) {
-  const raw = String(input || "").trim();
-  if (!raw) return { scope: "", error: "请输入域名或网址" };
-  let url = null;
-  try {
-    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : "http://" + raw);
-  } catch (_error) {
-    url = null;
-  }
-  const hostname = url ? normalizeScopeKey(url.hostname) : "";
-  if (!url || !hostname || !hostname.includes(".") && classifyHost(hostname) !== "local") {
-    return { scope: "", error: "请输入有效的域名，例如 test.example.com" };
-  }
-  const owner = findOwningSystem(systems, hostname, url.port);
-  const scope = owner ? buildSystemScope(owner.id) : getFallbackScope({ protocol: url.protocol, hostname, port: url.port });
-  if (scope === normalizeScopeKey(currentScope)) return { scope: "", error: "不能复制到当前站点" };
-  return { scope, error: "" };
-}
-const TARGET_KIND_ORDER = ["system", "host", "file"];
-function targetKindRank(scope) {
-  const rank = TARGET_KIND_ORDER.indexOf(parseScopeKey(scope)?.kind || "host");
-  return rank === -1 ? TARGET_KIND_ORDER.length : rank;
-}
-function buildCopyTargets(summaries, systems, currentScope) {
-  const byScope = /* @__PURE__ */ new Map();
-  summaries.forEach(function(summary) {
-    byScope.set(summary.scope, summary);
-  });
-  systems.forEach(function(system) {
-    const scope = buildSystemScope(system.id);
-    if (!byScope.has(scope)) byScope.set(scope, { scope, favorites: 0, history: 0 });
-  });
-  return Array.from(byScope.values()).filter(function(summary) {
-    return summary.scope !== currentScope && parseScopeKey(summary.scope)?.kind !== "legacy";
-  }).sort(function(left, right) {
-    return targetKindRank(left.scope) - targetKindRank(right.scope);
-  });
-}
-function summarizeCopyResults(results, formatLabel = function(scope) {
-  return scope;
-}) {
-  const created = results.filter(function(result) {
-    return result.status === "created";
-  });
-  const skipped = results.filter(function(result) {
-    return result.status === "duplicate";
-  });
-  const skippedNames = skipped.length > 2 ? skipped.slice(0, 2).map(function(result) {
-    return formatLabel(result.scope);
-  }).join("、") + " 等 " + skipped.length + " 个站点" : skipped.map(function(result) {
-    return formatLabel(result.scope);
-  }).join("、");
-  if (!created.length) {
-    return { message: skippedNames + " 已存在相同数据，未重复复制", tone: "warning" };
-  }
-  const base = "已复制到 " + created.length + " 个站点";
-  return skipped.length ? { message: base + "；" + skippedNames + " 已存在相同数据，已跳过", tone: "success" } : { message: base, tone: "success" };
-}
-const DELETED_SYSTEM_LABEL = "已删除的系统";
-const LOCAL_FILE_LABEL = "本地文件";
-function formatScopeLabel(scope, systems) {
-  const parsed = parseScopeKey(scope);
-  if (!parsed) return scope;
-  if (parsed.kind === "system") {
-    const system = systems.find(function(item) {
-      return item.id === parsed.value;
-    });
-    if (!system) return DELETED_SYSTEM_LABEL;
-    return system.name.trim() || "未命名系统";
-  }
-  if (parsed.kind === "legacy") return parsed.value + "（旧数据）";
-  if (parsed.kind === "file") return LOCAL_FILE_LABEL;
-  return parsed.value;
-}
-const SYSTEM_PROFILES_STORAGE_KEY = "ctdp.systemProfiles.v1";
-const SITE_FEATURE_STORAGE_KEY = "ctdp.siteFeatureEnabled.v1";
-const OVERRIDES_STORAGE_KEY = "ctdp.smartFillOverrides.v1";
-function getStorageArea$1(env) {
-  try {
-    if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.local) return chrome.storage.local;
-  } catch (_error) {
-  }
-  return null;
-}
-function readStorageValue(env, key) {
-  const storageArea = getStorageArea$1();
-  if (!storageArea) return Promise.resolve(void 0);
-  return new Promise(function(resolve) {
-    storageArea.get([key], function(result) {
-      resolve(result ? result[key] : void 0);
-    });
-  });
-}
-function generateId(env) {
-  if (env && typeof env.createId === "function") return env.createId();
-  let raw = "";
-  try {
-    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") raw = crypto.randomUUID();
-  } catch (_error) {
-  }
-  if (!raw) raw = Date.now().toString(36) + "-" + Math.floor(Math.random() * 1e9).toString(36);
-  return raw.toLowerCase().replace(/[^a-z0-9-]/g, "");
-}
-function asRecord(value) {
-  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
-}
-function text(value) {
-  return typeof value === "string" ? value : "";
-}
-function normalizeEnvironment(raw) {
-  const record = asRecord(raw);
-  const hostname = text(record.hostname).trim().toLowerCase();
-  if (!hostname) return null;
-  const query = {};
-  Object.entries(asRecord(record.query)).forEach(function([key, value]) {
-    if (typeof value === "string") query[key] = value;
-  });
-  return {
-    id: text(record.id),
-    hostname,
-    port: text(record.port),
-    query,
-    lastPath: text(record.lastPath),
-    autoAdded: record.autoAdded === true,
-    createdAt: Number(record.createdAt) || 0
-  };
-}
-function normalizeAnomaly(raw) {
-  const record = asRecord(raw);
-  const titleSystemId = text(record.titleSystemId);
-  const url = text(record.url);
-  if (!titleSystemId || !url) return null;
-  return { titleSystemId, url, at: Number(record.at) || 0 };
-}
-function normalizeSystemProfile(raw) {
-  const record = asRecord(raw);
-  const id = text(record.id).trim();
-  if (!id) return null;
-  const environments = (Array.isArray(record.environments) ? record.environments : []).map(normalizeEnvironment).filter(function(item) {
-    return item !== null;
-  });
-  const anomalies = (Array.isArray(record.anomalies) ? record.anomalies : []).map(normalizeAnomaly).filter(function(item) {
-    return item !== null;
-  });
-  return {
-    id,
-    name: text(record.name),
-    titles: (Array.isArray(record.titles) ? record.titles : []).filter(function(item) {
-      return typeof item === "string";
-    }),
-    environments,
-    anomalies,
-    createdAt: Number(record.createdAt) || 0,
-    updatedAt: Number(record.updatedAt) || 0
-  };
-}
-async function readSystems(env) {
-  const stored = await readStorageValue(env, SYSTEM_PROFILES_STORAGE_KEY);
-  if (!Array.isArray(stored)) return [];
-  return stored.map(normalizeSystemProfile).filter(function(item) {
-    return item !== null;
-  });
-}
-const SYSTEM_STATUS_LABELS = {
-  enabled: "启用",
-  disabled: "已停用",
-  anomaly: "异常"
-};
-const HOSTNAME_PATTERN = /^(?:\[[0-9a-f:]+\]|[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)$/;
-const PORT_PATTERN = /^\d{1,5}$/;
-function getSystemStatus(system, enabledMap) {
-  if (system.anomalies.length > 0) return "anomaly";
-  return enabledMap["system:" + system.id] === true ? "enabled" : "disabled";
-}
-function getSystemRouteParam(view, selectedSystemId, pendingRouteSystemId) {
-  if (view !== "systems") return "";
-  return selectedSystemId || pendingRouteSystemId || "";
-}
-function formatEnvironmentHost(environment) {
-  return environment.hostname + (environment.port ? ":" + environment.port : "");
-}
-function matchesSystemQuery(system, query) {
-  const tokens = tokenizeQuery(query);
-  if (!tokens.length) return true;
-  const haystack = [system.name].concat(system.titles).concat(
-    system.environments.map(function(environment) {
-      return formatEnvironmentHost(environment);
-    })
-  ).join("\n").toLowerCase();
-  return tokens.every(function(token) {
-    return haystack.includes(token);
-  });
-}
-function countAnnotationsBySystem(overrides) {
-  const counts = {};
-  if (!overrides || typeof overrides !== "object" || Array.isArray(overrides)) return counts;
-  const prefix = "system:";
-  Object.keys(overrides).forEach(function(key) {
-    if (!key.startsWith(prefix)) return;
-    const end = key.indexOf("::");
-    if (end <= prefix.length) return;
-    const id = key.slice(prefix.length, end);
-    counts[id] = (counts[id] || 0) + 1;
-  });
-  return counts;
-}
-function getDeleteTargets(system) {
-  const scopes = [];
-  system.environments.forEach(function(environment) {
-    const scope = getFallbackScope({ hostname: environment.hostname, port: environment.port });
-    if (!scopes.includes(scope)) scopes.push(scope);
-  });
-  if (!scopes.length) scopes.push(FILE_SCOPE);
-  return scopes.map(function(scope) {
-    return { scope, label: formatScopeLabel(scope, []) };
-  });
-}
-function createEnvironmentDraft(environment) {
-  return {
-    id: environment ? environment.id : "",
-    hostname: environment ? environment.hostname : "",
-    port: environment ? environment.port : "",
-    lastPath: environment ? environment.lastPath : "",
-    query: environment ? Object.keys(environment.query).map(function(key) {
-      return { key, value: environment.query[key] || "" };
-    }) : [],
-    autoAdded: environment ? environment.autoAdded : false,
-    createdAt: environment ? environment.createdAt : 0
-  };
-}
-function createBlankEnvironmentDraft() {
-  return createEnvironmentDraft(null);
-}
-function createSystemDraft(system) {
-  if (!system) return { name: "", titles: [], environments: [createEnvironmentDraft(null)] };
-  return {
-    name: system.name,
-    titles: system.titles.slice(),
-    environments: system.environments.map(createEnvironmentDraft)
-  };
-}
-function cleanTitles(titles) {
-  const result = [];
-  titles.forEach(function(title) {
-    const value = title.trim();
-    if (value && !result.includes(value)) result.push(value);
-  });
-  return result;
-}
-function cleanLastPath(value) {
-  return value.trim().replace(/^\/+|\/+$/g, "");
-}
-function cleanQuery(rows) {
-  return rows.map(function(row) {
-    return { key: row.key.trim(), value: row.value.trim() };
-  }).filter(function(row) {
-    return row.key !== "" || row.value !== "";
-  });
-}
-function validateSystemDraft(draft) {
-  if (!draft.name.trim()) return "请填写系统名称";
-  const generic = cleanTitles(draft.titles).find(isGenericTitle);
-  if (generic) return "「" + generic + "」属于通用标题，不能作为标题关键词";
-  if (!draft.environments.length) return "至少需要一条环境记录";
-  for (let index = 0; index < draft.environments.length; index += 1) {
-    const environment = draft.environments[index];
-    const label = "环境 " + (index + 1);
-    const hostname = environment.hostname.trim().toLowerCase();
-    if (!hostname) return label + " 的 hostname 不能为空";
-    if (!HOSTNAME_PATTERN.test(hostname)) return label + " 的 hostname 无效，请只填写主机名，例如 test.example.com";
-    const port = environment.port.trim();
-    if (port && !PORT_PATTERN.test(port)) return label + " 的端口必须是数字";
-    if (cleanLastPath(environment.lastPath).includes("/")) return label + " 的末端 path 只需填写最后一段";
-    const seen = /* @__PURE__ */ new Set();
-    for (const row of cleanQuery(environment.query)) {
-      if (!row.key) return label + " 的标识参数缺少参数名";
-      if (seen.has(row.key)) return label + " 的参数名「" + row.key + "」重复";
-      seen.add(row.key);
-    }
-  }
-  return "";
-}
-function buildSystemFromDraft(draft, existing, options = {}) {
-  const createId2 = options.createId || generateId;
-  const now = (options.now || Date.now)();
-  return {
-    id: existing ? existing.id : createId2(),
-    name: draft.name.trim(),
-    titles: cleanTitles(draft.titles),
-    environments: draft.environments.map(function(environment) {
-      const query = {};
-      cleanQuery(environment.query).forEach(function(row) {
-        query[row.key] = row.value;
-      });
-      const isNew = !environment.id;
-      return {
-        id: isNew ? createId2() : environment.id,
-        hostname: environment.hostname.trim().toLowerCase(),
-        port: environment.port.trim(),
-        query,
-        lastPath: cleanLastPath(environment.lastPath),
-        autoAdded: isNew ? false : environment.autoAdded,
-        createdAt: isNew ? now : environment.createdAt
-      };
-    }),
-    anomalies: existing ? existing.anomalies : [],
-    createdAt: existing ? existing.createdAt : now,
-    updatedAt: existing ? existing.updatedAt : now
-  };
-}
-function canonicalDraft(draft) {
-  return JSON.stringify({
-    name: draft.name.trim(),
-    titles: cleanTitles(draft.titles),
-    environments: draft.environments.map(function(environment) {
-      return {
-        id: environment.id,
-        hostname: environment.hostname.trim().toLowerCase(),
-        port: environment.port.trim(),
-        lastPath: cleanLastPath(environment.lastPath),
-        query: cleanQuery(environment.query)
-      };
-    })
-  });
-}
-function isSameSystemDraft(left, right) {
-  return canonicalDraft(left) === canonicalDraft(right);
+function StatusTag(props) {
+  return /* @__PURE__ */ u$7(v, { size: "small", variant: "soft", color: STATUS_COLORS[props.tone], className: "dm-status", children: props.children });
 }
 var BASE_STROKE_WIDTH = 3.5;
 function resolveStrokeWidth(strokeWidth) {
@@ -3509,28 +3555,168 @@ var UploadIcon = k$7((props, ref) => {
 });
 UploadIcon.displayName = "UploadIcon";
 const ICONS = {
-  "alert": AlertCircleIcon,
-  "clock": ClockIcon,
-  "close": CloseIcon,
-  "columns": SlidersIcon,
-  "copy": CopyIcon,
-  "download": DownloadIcon,
-  "drag": MenuIcon,
-  "edit": PencilIcon,
-  "globe": GlobeIcon,
-  "more": EllipsisIcon,
-  "plus": PlusIcon,
-  "random": RefreshIcon,
-  "search": SearchIcon,
-  "share": ShareIcon,
-  "star": StarIcon,
-  "system": MonitorIcon,
-  "trash": TrashIcon,
-  "upload": UploadIcon
+  alert: AlertCircleIcon,
+  close: CloseIcon,
+  columns: SlidersIcon,
+  copy: CopyIcon,
+  download: DownloadIcon,
+  drag: MenuIcon,
+  edit: PencilIcon,
+  globe: GlobeIcon,
+  history: ClockIcon,
+  more: EllipsisIcon,
+  plus: PlusIcon,
+  random: RefreshIcon,
+  search: SearchIcon,
+  share: ShareIcon,
+  star: StarIcon,
+  system: MonitorIcon,
+  trash: TrashIcon,
+  upload: UploadIcon
 };
 function Icon(props) {
   const Component = ICONS[props.name];
   return /* @__PURE__ */ u$7("span", { class: "dm-icon" + (props.class ? " " + props.class : ""), "data-icon": props.name, "aria-hidden": "true", children: /* @__PURE__ */ u$7(Component, { size: props.size || 18, color: "currentColor", fill: props.fill }) });
+}
+function getLogoUrl() {
+  const iconAssets = window.ChromeTestDataIconAssets;
+  return iconAssets?.getIconAssetUrl ? iconAssets.getIconAssetUrl("app-logo") : "";
+}
+function Brand(props) {
+  return /* @__PURE__ */ u$7("div", { class: "dm-header-brand", children: [
+    /* @__PURE__ */ u$7("img", { class: "dm-header-logo", src: getLogoUrl(), alt: "" }),
+    /* @__PURE__ */ u$7("h1", { class: "dm-header-title", children: /* @__PURE__ */ u$7(h, { size: "middle", color: "app-green", children: props.title }) }),
+    props.site ? /* @__PURE__ */ u$7("span", { class: "dm-site-chip", title: "当前站点：" + props.site, children: /* @__PURE__ */ u$7(v, { color: "app-teal", variant: "soft", children: [
+      /* @__PURE__ */ u$7(Icon, { name: "globe", size: 16 }),
+      /* @__PURE__ */ u$7("span", { class: "dm-site-chip-text", children: props.site })
+    ] }) }) : null
+  ] });
+}
+function getIslandType(props) {
+  if (props.variant === "primary" || props.variant === "link") return props.variant;
+  if (props.variant === "ghost") return props.small ? "dashed" : "text";
+  return "default";
+}
+function Button(props) {
+  return /* @__PURE__ */ u$7(
+    h$7,
+    {
+      type: getIslandType(props),
+      htmlType: props.type || "button",
+      size: props.small || props.variant === "link" ? "small" : "middle",
+      danger: props.danger,
+      form: props.form,
+      title: props.title,
+      disabled: props.disabled,
+      "data-autofocus": props.autoFocus ? true : void 0,
+      icon: props.icon ? /* @__PURE__ */ u$7(Icon, { name: props.icon }) : void 0,
+      onClick: function() {
+        props.onClick?.();
+      },
+      children: props.children
+    }
+  );
+}
+function renderOptionLabel(option) {
+  return /* @__PURE__ */ u$7("span", { class: "dm-site-option", title: option.title, children: [
+    /* @__PURE__ */ u$7("span", { class: "dm-site-option-name", children: option.label }),
+    option.meta ? /* @__PURE__ */ u$7("span", { class: "dm-site-option-meta", children: option.meta }) : null
+  ] });
+}
+function CheckboxList(props) {
+  return /* @__PURE__ */ u$7(
+    w$5,
+    {
+      className: "dm-check-list",
+      direction: "vertical",
+      size: props.compact ? "small" : "middle",
+      value: props.selected.slice(),
+      options: props.options.map(function(option) {
+        return {
+          value: option.value,
+          label: props.compact ? option.label : renderOptionLabel(option),
+          disabled: option.disabled
+        };
+      }),
+      onChange: function(values) {
+        const toggled = props.options.find(function(option) {
+          return values.includes(option.value) !== props.selected.includes(option.value);
+        });
+        if (toggled) props.onToggle(toggled.value);
+      }
+    }
+  );
+}
+function RadioList(props) {
+  return /* @__PURE__ */ u$7("div", { class: "dm-radio-list", role: "group", "aria-label": props.label, children: /* @__PURE__ */ u$7(
+    S$1,
+    {
+      direction: "vertical",
+      value: props.value,
+      options: props.options.map(function(option) {
+        return { value: option.value, label: renderOptionLabel(option), disabled: option.disabled };
+      }),
+      onChange: function(value) {
+        const selected = props.options.find(function(option) {
+          return option.value === value;
+        });
+        if (selected) props.onChange(selected.value);
+      }
+    }
+  ) });
+}
+function Dialog(props) {
+  A$6(function() {
+    const timer = window.setTimeout(function() {
+      document.querySelector('[role="dialog"] [data-autofocus]')?.focus();
+    }, 0);
+    return function() {
+      window.clearTimeout(timer);
+    };
+  }, []);
+  return /* @__PURE__ */ u$7(
+    J$1,
+    {
+      open: true,
+      title: props.title,
+      width: props.wide ? 640 : 480,
+      typewriter: false,
+      className: "dm-dialog",
+      onClose: props.onClose,
+      footer: props.footer ? /* @__PURE__ */ u$7("div", { class: "dm-dialog-foot", children: props.footer }) : null,
+      children: [
+        props.description ? /* @__PURE__ */ u$7("p", { class: "dm-dialog-desc", children: props.description }) : null,
+        props.children ? /* @__PURE__ */ u$7("div", { class: "dm-dialog-body", children: props.children }) : null
+      ]
+    }
+  );
+}
+function EmptyState(props) {
+  return /* @__PURE__ */ u$7(i$7, { type: "dashed", className: "dm-empty-state", children: [
+    /* @__PURE__ */ u$7("span", { class: "dm-empty-icon", children: /* @__PURE__ */ u$7(Icon, { name: props.icon, size: 32 }) }),
+    /* @__PURE__ */ u$7("h2", { children: props.title }),
+    /* @__PURE__ */ u$7("p", { children: props.description }),
+    props.children
+  ] });
+}
+const STAR_FILL = "#f5c31c";
+function IconButton(props) {
+  return /* @__PURE__ */ u$7(
+    h$7,
+    {
+      type: "text",
+      size: "small",
+      className: "dm-icon-btn" + (props.tone ? " is-" + props.tone : ""),
+      "aria-label": props.label,
+      title: props.label,
+      disabled: props.disabled,
+      icon: /* @__PURE__ */ u$7(Icon, { name: props.icon, fill: props.tone === "accent" ? STAR_FILL : void 0 }),
+      onClick: function(event) {
+        event.stopPropagation();
+        props.onClick();
+      }
+    }
+  );
 }
 const VIEWPORT_MARGIN = 8;
 function Popover(props) {
@@ -3595,7 +3781,7 @@ function Popover(props) {
           {
             ref: triggerRef,
             type: "button",
-            class: props.triggerClass || "dm-ghost-btn",
+            class: props.iconOnly ? "dm-icon-btn" : "dm-ghost-btn",
             "aria-label": props.label,
             title: props.label,
             "aria-expanded": open,
@@ -3618,11 +3804,135 @@ function Popover(props) {
     }
   );
 }
+function MoreMenu(props) {
+  return /* @__PURE__ */ u$7(Popover, { label: props.label, iconOnly: true, trigger: /* @__PURE__ */ u$7(Icon, { name: "more" }), children: function(close) {
+    return /* @__PURE__ */ u$7("div", { class: "dm-menu", role: "menu", children: props.items.map(function(item) {
+      return /* @__PURE__ */ u$7(
+        "button",
+        {
+          type: "button",
+          role: "menuitem",
+          class: "dm-menu-item" + (item.danger ? " is-danger" : ""),
+          onClick: function() {
+            close();
+            item.onSelect();
+          },
+          children: [
+            /* @__PURE__ */ u$7(Icon, { name: item.icon }),
+            item.label
+          ]
+        },
+        item.label
+      );
+    }) });
+  } });
+}
+function SearchInput(props) {
+  return /* @__PURE__ */ u$7(
+    O$2,
+    {
+      id: props.id,
+      type: "search",
+      className: "dm-search" + (props.block ? " is-block" : ""),
+      shadow: true,
+      size: "small",
+      value: props.value,
+      placeholder: props.placeholder,
+      "aria-label": props.label,
+      prefix: /* @__PURE__ */ u$7(Icon, { name: "search", class: "dm-search-icon" }),
+      suffix: props.hotkey && !props.value ? /* @__PURE__ */ u$7("kbd", { class: "dm-kbd", "aria-hidden": "true", children: props.hotkey }) : null,
+      allowClear: true,
+      clearAriaLabel: props.hotkey ? "清空搜索" : "清空筛选",
+      onClear: function() {
+        props.onChange("");
+      },
+      onChange: function(event) {
+        props.onChange(event.currentTarget.value);
+      },
+      onKeyDown: function(event) {
+        if (event.key !== "Escape" || !props.hotkey || !props.value) return;
+        event.stopPropagation();
+        props.onChange("");
+      }
+    }
+  );
+}
+function TextInput(props) {
+  const action = props.action;
+  return /* @__PURE__ */ u$7(
+    O$2,
+    {
+      className: "dm-field-input",
+      shadow: true,
+      id: props.id,
+      type: "text",
+      inputMode: props.inputMode,
+      maxLength: props.maxLength,
+      value: props.value,
+      placeholder: props.placeholder,
+      status: props.warning ? "warning" : void 0,
+      "aria-label": props.label,
+      "aria-describedby": props.describedBy,
+      onChange: function(event) {
+        props.onChange(event.currentTarget.value);
+      },
+      onKeyDown: function(event) {
+        if (event.key !== "Enter" || !props.onEnter) return;
+        event.preventDefault();
+        props.onEnter();
+      },
+      suffix: action ? /* @__PURE__ */ u$7(
+        "button",
+        {
+          type: "button",
+          class: "dm-input-addon",
+          "aria-label": action.label,
+          title: action.label,
+          onClick: function() {
+            action.onClick();
+          },
+          children: /* @__PURE__ */ u$7(Icon, { name: action.icon })
+        }
+      ) : null
+    }
+  );
+}
+function TextArea(props) {
+  return /* @__PURE__ */ u$7(
+    "textarea",
+    {
+      class: "dm-input dm-textarea",
+      rows: props.rows,
+      maxLength: props.maxLength,
+      value: props.value,
+      placeholder: props.placeholder,
+      onInput: function(event) {
+        props.onChange(event.currentTarget.value);
+      }
+    }
+  );
+}
+const TOAST_DURATION_SECONDS = 2.4;
+const TOAST_KEY = "dm-toast";
+const NOTIFICATION_TYPES = {
+  info: "info",
+  success: "success",
+  warning: "warning",
+  danger: "error"
+};
+function useToast() {
+  const showToast = j$2(function(message, tone = "info") {
+    M$1.open({
+      key: TOAST_KEY,
+      message,
+      type: NOTIFICATION_TYPES[tone],
+      duration: TOAST_DURATION_SECONDS,
+      position: "top"
+    });
+  }, []);
+  return { showToast, toastNode: null };
+}
 function ColumnPicker(props) {
-  const options = DISPLAY_FIELD_ORDER.map(function(fieldKey) {
-    const checked = props.columns.includes(fieldKey);
-    return { label: getFieldLabel(fieldKey), value: fieldKey, disabled: checked && props.columns.length === 1 };
-  });
   return /* @__PURE__ */ u$7(
     Popover,
     {
@@ -3635,44 +3945,24 @@ function ColumnPicker(props) {
         return /* @__PURE__ */ u$7("div", { class: "dm-column-picker", children: [
           /* @__PURE__ */ u$7("div", { class: "dm-popover-title", children: "显示的列" }),
           /* @__PURE__ */ u$7(
-            w$5,
+            CheckboxList,
             {
-              className: "dm-check-list",
-              size: "small",
-              direction: "vertical",
-              options,
-              value: props.columns,
-              onChange: function(values) {
-                const toggled = DISPLAY_FIELD_ORDER.find(function(fieldKey) {
-                  return values.includes(fieldKey) !== props.columns.includes(fieldKey);
-                });
-                if (toggled) props.onChange(toggleColumn(props.columns, toggled));
+              compact: true,
+              options: DISPLAY_FIELD_ORDER.map(function(fieldKey) {
+                const locked = props.columns.length === 1 && props.columns.includes(fieldKey);
+                return { value: fieldKey, label: getFieldLabel(fieldKey), disabled: locked };
+              }),
+              selected: props.columns,
+              onToggle: function(fieldKey) {
+                props.onChange(toggleColumn(props.columns, fieldKey));
               }
             }
           ),
-          /* @__PURE__ */ u$7("div", { class: "dm-popover-foot", children: /* @__PURE__ */ u$7(h$7, { type: "link", size: "small", onClick: function() {
+          /* @__PURE__ */ u$7("div", { class: "dm-popover-foot", children: /* @__PURE__ */ u$7(Button, { variant: "link", onClick: function() {
             props.onChange(props.defaultColumns.slice());
           }, children: "恢复默认" }) })
         ] });
       }
-    }
-  );
-}
-function Dialog(props) {
-  return /* @__PURE__ */ u$7(
-    J$1,
-    {
-      open: true,
-      title: props.title,
-      width: props.wide ? 640 : 480,
-      typewriter: false,
-      className: "dm-dialog",
-      onClose: props.onClose,
-      footer: props.footer ? /* @__PURE__ */ u$7("div", { class: "dm-dialog-foot", children: props.footer }) : null,
-      children: [
-        props.description ? /* @__PURE__ */ u$7("p", { class: "dm-dialog-desc", children: props.description }) : null,
-        props.children ? /* @__PURE__ */ u$7("div", { class: "dm-dialog-body", children: props.children }) : null
-      ]
     }
   );
 }
@@ -3694,6 +3984,13 @@ function CopyToSitesDialog(props) {
   const visibleSites = (sites || []).filter(function(site) {
     return !keyword || site.scope.includes(keyword) || formatScopeLabel(site.scope, props.systems).toLowerCase().includes(keyword);
   });
+  function toggle(scope) {
+    setSelected(function(current) {
+      return current.includes(scope) ? current.filter(function(item) {
+        return item !== scope;
+      }) : current.concat(scope);
+    });
+  }
   function addManualSite() {
     const parsed = parseScopeInput(manualInput, props.scope, props.systems);
     if (parsed.error) {
@@ -3729,59 +4026,29 @@ function CopyToSitesDialog(props) {
       description: "将写入目标站点的常用数据；目标站点已有相同数据时会跳过。",
       onClose: props.onClose,
       footer: /* @__PURE__ */ u$7(M$3, { children: [
-        /* @__PURE__ */ u$7(h$7, { onClick: props.onClose, children: "取消" }),
-        /* @__PURE__ */ u$7(h$7, { type: "primary", disabled: !selected.length || submitting, onClick: function() {
+        /* @__PURE__ */ u$7(Button, { onClick: props.onClose, children: "取消" }),
+        /* @__PURE__ */ u$7(Button, { variant: "primary", disabled: !selected.length || submitting, onClick: function() {
           void submit();
         }, children: selected.length ? "复制到 " + selected.length + " 个站点" : "选择目标站点" })
       ] }),
       children: /* @__PURE__ */ u$7("div", { class: "dm-site-picker", children: [
-        /* @__PURE__ */ u$7(
-          O$2,
-          {
-            type: "search",
-            size: "small",
-            className: "dm-search",
-            shadow: true,
-            value: filter,
-            placeholder: "筛选站点",
-            "aria-label": "筛选站点",
-            prefix: /* @__PURE__ */ u$7(Icon, { name: "search", class: "dm-search-icon" }),
-            allowClear: true,
-            clearAriaLabel: "清空筛选",
-            onClear: function() {
-              setFilter("");
-            },
-            onChange: function(event) {
-              setFilter(event.currentTarget.value);
-            }
-          }
-        ),
+        /* @__PURE__ */ u$7(SearchInput, { block: true, value: filter, placeholder: "筛选站点", label: "筛选站点", onChange: setFilter }),
         /* @__PURE__ */ u$7("div", { class: "dm-site-list", role: "group", "aria-label": "目标站点", children: [
           sites === null ? /* @__PURE__ */ u$7("p", { class: "dm-site-empty", children: "正在读取站点…" }) : null,
           sites !== null && !visibleSites.length ? /* @__PURE__ */ u$7("p", { class: "dm-site-empty", children: sites.length ? "没有匹配的站点" : "还没有其他站点的数据，可在下方手动添加。" }) : null,
           visibleSites.length ? /* @__PURE__ */ u$7(
-            w$5,
+            CheckboxList,
             {
-              className: "dm-check-list",
-              direction: "vertical",
-              value: selected,
               options: visibleSites.map(function(site) {
                 return {
                   value: site.scope,
-                  label: /* @__PURE__ */ u$7("span", { class: "dm-site-option", title: site.scope, children: [
-                    /* @__PURE__ */ u$7("span", { class: "dm-site-option-name", children: formatScopeLabel(site.scope, props.systems) }),
-                    /* @__PURE__ */ u$7("span", { class: "dm-site-option-meta", children: [
-                      "常用 ",
-                      site.favorites,
-                      " · 记录 ",
-                      site.history
-                    ] })
-                  ] })
+                  label: formatScopeLabel(site.scope, props.systems),
+                  title: site.scope,
+                  meta: "常用 " + site.favorites + " · 记录 " + site.history
                 };
               }),
-              onChange: function(values) {
-                setSelected(values.map(String));
-              }
+              selected,
+              onToggle: toggle
             }
           ) : null
         ] }),
@@ -3789,28 +4056,21 @@ function CopyToSitesDialog(props) {
           /* @__PURE__ */ u$7("span", { class: "dm-form-label", children: "其他站点" }),
           /* @__PURE__ */ u$7("div", { class: "dm-inline-form", children: [
             /* @__PURE__ */ u$7(
-              O$2,
+              TextInput,
               {
-                className: "dm-field-input",
-                shadow: true,
-                size: "small",
-                status: manualError ? "warning" : void 0,
                 value: manualInput,
                 placeholder: "输入域名或粘贴网址",
-                "aria-label": "输入其他站点",
-                "aria-describedby": manualError ? "dm-manual-site-error" : void 0,
-                onChange: function(event) {
-                  setManualInput(event.currentTarget.value);
+                label: "输入其他站点",
+                warning: !!manualError,
+                describedBy: manualError ? "dm-manual-site-error" : void 0,
+                onChange: function(value) {
+                  setManualInput(value);
                   setManualError("");
                 },
-                onKeyDown: function(event) {
-                  if (event.key !== "Enter") return;
-                  event.preventDefault();
-                  addManualSite();
-                }
+                onEnter: addManualSite
               }
             ),
-            /* @__PURE__ */ u$7(h$7, { size: "small", icon: /* @__PURE__ */ u$7(Icon, { name: "plus" }), onClick: addManualSite, children: "添加" })
+            /* @__PURE__ */ u$7(Button, { icon: "plus", onClick: addManualSite, children: "添加" })
           ] }),
           manualError ? /* @__PURE__ */ u$7("span", { id: "dm-manual-site-error", class: "dm-field-warning", children: [
             /* @__PURE__ */ u$7(Icon, { name: "alert" }),
@@ -3841,40 +4101,25 @@ function DeleteSystemDialog(props) {
       description: "系统记录将被删除，它的常用数据、生成记录、字段标注和开关会退回到下面选中的站点，之后可继续使用或手动清理。",
       onClose: props.onClose,
       footer: /* @__PURE__ */ u$7(M$3, { children: [
-        /* @__PURE__ */ u$7(h$7, { onClick: props.onClose, children: "取消" }),
-        /* @__PURE__ */ u$7(h$7, { type: "primary", danger: true, disabled: !selected || submitting, onClick: function() {
+        /* @__PURE__ */ u$7(Button, { autoFocus: true, onClick: props.onClose, children: "取消" }),
+        /* @__PURE__ */ u$7(Button, { variant: "primary", danger: true, disabled: !selected || submitting, onClick: function() {
           void submit();
         }, children: "删除系统" })
       ] }),
-      children: /* @__PURE__ */ u$7("div", { class: "dm-radio-list", children: /* @__PURE__ */ u$7(
-        S$1,
+      children: /* @__PURE__ */ u$7(
+        RadioList,
         {
-          direction: "vertical",
-          value: selected,
+          label: "数据退回的站点",
+          name: "dm-delete-system-target",
           options: targets.map(function(target) {
-            return {
-              value: target.scope,
-              label: /* @__PURE__ */ u$7("span", { class: "dm-site-option", title: target.scope, children: [
-                /* @__PURE__ */ u$7("span", { class: "dm-site-option-name", children: target.label }),
-                /* @__PURE__ */ u$7("span", { class: "dm-site-option-meta", children: "退回此站点" })
-              ] })
-            };
+            return { value: target.scope, label: target.label, title: target.scope, meta: "退回此站点" };
           }),
-          onChange: function(value) {
-            setSelected(String(value));
-          }
+          value: selected,
+          onChange: setSelected
         }
-      ) })
+      )
     }
   );
-}
-function EmptyState(props) {
-  return /* @__PURE__ */ u$7(i$7, { type: "dashed", className: "dm-empty-state", children: [
-    /* @__PURE__ */ u$7("span", { class: "dm-empty-icon", children: /* @__PURE__ */ u$7(Icon, { name: props.icon, size: 32 }) }),
-    /* @__PURE__ */ u$7("h2", { children: props.title }),
-    /* @__PURE__ */ u$7("p", { children: props.description }),
-    props.children
-  ] });
 }
 function checkWith(validator, message) {
   return function(value, api) {
@@ -3906,31 +4151,14 @@ function getFieldWarning(fieldKey, value, api) {
 function getGeneratorsApi() {
   return typeof window !== "undefined" && window.ChromeTestDataGenerators || {};
 }
-function generateFieldValue(fieldKey, api = getGeneratorsApi()) {
-  return typeof api.generateFieldValue === "function" ? String(api.generateFieldValue(fieldKey) || "") : "";
+function generateFieldValue(fieldKey, api = getGeneratorsApi(), profile) {
+  return typeof api.generateFieldValue === "function" ? String(api.generateFieldValue(fieldKey, void 0, profile) || "") : "";
 }
 function generateRandomProfile(api = getGeneratorsApi()) {
+  if (typeof api.generateProfile === "function") return normalizeProfile(api.generateProfile());
   return normalizeProfile(Object.fromEntries(FIELD_KEYS.map(function(fieldKey) {
     return [fieldKey, generateFieldValue(fieldKey, api)];
   })));
-}
-function IconButton(props) {
-  return /* @__PURE__ */ u$7(
-    h$7,
-    {
-      type: "text",
-      size: "small",
-      className: "dm-icon-btn" + (props.tone ? " is-" + props.tone : ""),
-      "aria-label": props.label,
-      title: props.label,
-      disabled: props.disabled,
-      icon: /* @__PURE__ */ u$7(Icon, { name: props.icon, fill: props.tone === "accent" && props.icon === "star" ? "#f5c31c" : void 0 }),
-      onClick: function(event) {
-        event.stopPropagation();
-        props.onClick();
-      }
-    }
-  );
 }
 function DrawerShell(props) {
   return /* @__PURE__ */ u$7("aside", { class: "dm-drawer", "aria-label": props.eyebrow + "详情", children: [
@@ -3938,7 +4166,7 @@ function DrawerShell(props) {
       /* @__PURE__ */ u$7("div", { class: "dm-drawer-heading", children: [
         /* @__PURE__ */ u$7("span", { class: "dm-drawer-eyebrow", children: [
           props.eyebrow,
-          props.badge ? /* @__PURE__ */ u$7(v, { size: "small", color: "app-yellow", className: "dm-badge", children: props.badge }) : null
+          props.badge ? /* @__PURE__ */ u$7(Badge, { children: props.badge }) : null
         ] }),
         /* @__PURE__ */ u$7("h2", { class: "dm-drawer-title", title: props.title, children: props.title }),
         props.subtitle ? /* @__PURE__ */ u$7("p", { class: "dm-drawer-subtitle", children: props.subtitle }) : null
@@ -4072,8 +4300,8 @@ function FavoriteEditor(props) {
       footer: /* @__PURE__ */ u$7(M$3, { children: [
         /* @__PURE__ */ u$7("span", { class: "dm-drawer-foot-hint", children: hasValue ? "⌘/Ctrl + S 保存" : "至少填写一个字段" }),
         /* @__PURE__ */ u$7("span", { class: "dm-drawer-foot-spacer" }),
-        /* @__PURE__ */ u$7(h$7, { onClick: props.onCancel, children: "取消" }),
-        /* @__PURE__ */ u$7(h$7, { type: "primary", htmlType: "submit", form: formId, disabled: !hasValue || saving, children: "保存" })
+        /* @__PURE__ */ u$7(Button, { onClick: props.onCancel, children: "取消" }),
+        /* @__PURE__ */ u$7(Button, { variant: "primary", type: "submit", form: formId, disabled: !hasValue || saving, children: "保存" })
       ] }),
       children: /* @__PURE__ */ u$7(
         "form",
@@ -4092,7 +4320,7 @@ function FavoriteEditor(props) {
             props.entry && props.liveEntry && props.liveEntry.updatedAt !== props.entry.updatedAt ? /* @__PURE__ */ u$7("div", { class: "dm-banner is-info", role: "status", children: [
               /* @__PURE__ */ u$7(Icon, { name: "alert" }),
               /* @__PURE__ */ u$7("span", { class: "dm-banner-text", children: "这组数据已在其他页面更新，保存将覆盖那次修改。" }),
-              props.onLoadLatest ? /* @__PURE__ */ u$7(h$7, { type: "link", size: "small", onClick: props.onLoadLatest, children: "载入最新" }) : null
+              props.onLoadLatest ? /* @__PURE__ */ u$7(Button, { variant: "link", onClick: props.onLoadLatest, children: "载入最新" }) : null
             ] }) : null,
             duplicate ? /* @__PURE__ */ u$7("div", { ref: bannerRef, class: "dm-banner is-warning", role: "alert", children: [
               /* @__PURE__ */ u$7(Icon, { name: "alert" }),
@@ -4101,7 +4329,7 @@ function FavoriteEditor(props) {
                 getFavoriteTitle(duplicate),
                 "」，未重复保存。"
               ] }),
-              /* @__PURE__ */ u$7(h$7, { type: "link", size: "small", onClick: function() {
+              /* @__PURE__ */ u$7(Button, { variant: "link", onClick: function() {
                 props.onShowExisting(duplicate.id);
               }, children: "查看" })
             ] }) : null,
@@ -4110,16 +4338,13 @@ function FavoriteEditor(props) {
               /* @__PURE__ */ u$7("label", { class: "dm-form-field", children: [
                 /* @__PURE__ */ u$7("span", { class: "dm-form-label", children: "名称" }),
                 /* @__PURE__ */ u$7(
-                  O$2,
+                  TextInput,
                   {
-                    className: "dm-field-input",
-                    shadow: true,
-                    type: "text",
                     maxLength: NAME_MAX_LENGTH$1,
                     value: draft.name,
                     placeholder: "如：主账号；留空则显示姓名",
-                    onChange: function(event) {
-                      updateDraft({ name: event.currentTarget.value });
+                    onChange: function(name) {
+                      updateDraft({ name });
                     }
                   }
                 )
@@ -4127,15 +4352,14 @@ function FavoriteEditor(props) {
               /* @__PURE__ */ u$7("label", { class: "dm-form-field", children: [
                 /* @__PURE__ */ u$7("span", { class: "dm-form-label", children: "备注" }),
                 /* @__PURE__ */ u$7(
-                  "textarea",
+                  TextArea,
                   {
-                    class: "dm-input dm-textarea",
                     rows: 2,
                     maxLength: NOTE_MAX_LENGTH,
                     value: draft.note,
                     placeholder: "记录这组数据的用途",
-                    onInput: function(event) {
-                      updateDraft({ note: event.currentTarget.value });
+                    onChange: function(note) {
+                      updateDraft({ note });
                     }
                   }
                 )
@@ -4143,9 +4367,18 @@ function FavoriteEditor(props) {
             ] }),
             /* @__PURE__ */ u$7("div", { class: "dm-editor-tools", children: [
               /* @__PURE__ */ u$7("span", { class: "dm-detail-group-title", children: "字段" }),
-              canGenerate ? /* @__PURE__ */ u$7(h$7, { type: "dashed", size: "small", icon: /* @__PURE__ */ u$7(Icon, { name: "random" }), onClick: function() {
-                updateDraft({ profile: generateRandomProfile(generatorsApi) });
-              }, children: "整组随机生成" }) : null
+              canGenerate ? /* @__PURE__ */ u$7(
+                Button,
+                {
+                  variant: "ghost",
+                  small: true,
+                  icon: "random",
+                  onClick: function() {
+                    updateDraft({ profile: generateRandomProfile(generatorsApi) });
+                  },
+                  children: "整组随机生成"
+                }
+              ) : null
             ] }),
             FIELD_GROUPS.map(function(group) {
               return /* @__PURE__ */ u$7("section", { class: "dm-detail-group is-compact", children: [
@@ -4157,32 +4390,23 @@ function FavoriteEditor(props) {
                   return /* @__PURE__ */ u$7("div", { class: "dm-form-field", children: [
                     /* @__PURE__ */ u$7("label", { class: "dm-form-label", for: "dm-field-" + fieldKey, children: getFieldLabel(fieldKey) }),
                     /* @__PURE__ */ u$7(
-                      O$2,
+                      TextInput,
                       {
-                        className: "dm-field-input",
-                        shadow: true,
                         id: "dm-field-" + fieldKey,
-                        type: "text",
-                        status: warning ? "warning" : void 0,
                         value,
                         placeholder: "填写" + getFieldLabel(fieldKey),
-                        "aria-describedby": warning ? warningId : void 0,
-                        onChange: function(event) {
-                          updateField(fieldKey, event.currentTarget.value);
+                        warning: !!warning,
+                        describedBy: warning ? warningId : void 0,
+                        onChange: function(next) {
+                          updateField(fieldKey, next);
                         },
-                        suffix: canGenerate ? /* @__PURE__ */ u$7(
-                          "button",
-                          {
-                            type: "button",
-                            class: "dm-input-addon",
-                            "aria-label": "随机生成" + getFieldLabel(fieldKey),
-                            title: "随机生成" + getFieldLabel(fieldKey),
-                            onClick: function() {
-                              updateField(fieldKey, generateFieldValue(fieldKey, generatorsApi));
-                            },
-                            children: /* @__PURE__ */ u$7(Icon, { name: "random" })
+                        action: canGenerate ? {
+                          icon: "random",
+                          label: "随机生成" + getFieldLabel(fieldKey),
+                          onClick: function() {
+                            updateField(fieldKey, generateFieldValue(fieldKey, generatorsApi, draft.profile));
                           }
-                        ) : null
+                        } : void 0
                       }
                     ),
                     warning ? /* @__PURE__ */ u$7("span", { id: warningId, class: "dm-field-warning", children: [
@@ -4222,29 +4446,6 @@ function FieldCell(props) {
       ]
     }
   );
-}
-function MoreMenu(props) {
-  return /* @__PURE__ */ u$7(Popover, { label: props.label, triggerClass: "dm-icon-btn", trigger: /* @__PURE__ */ u$7(Icon, { name: "more" }), children: function(close) {
-    return /* @__PURE__ */ u$7("div", { class: "dm-menu", role: "menu", children: props.items.map(function(item) {
-      return /* @__PURE__ */ u$7(
-        "button",
-        {
-          type: "button",
-          role: "menuitem",
-          class: "dm-menu-item" + (item.danger ? " is-danger" : ""),
-          onClick: function() {
-            close();
-            item.onSelect();
-          },
-          children: [
-            /* @__PURE__ */ u$7(Icon, { name: item.icon }),
-            item.label
-          ]
-        },
-        item.label
-      );
-    }) });
-  } });
 }
 function FavoritesTable(props) {
   const [dragOrder, setDragOrder] = d$b(null);
@@ -4402,21 +4603,9 @@ function FavoritesTable(props) {
     )
   ] }) });
 }
-const APP_LOGO_PATH = "assets/app-icons/icon-128.png";
-function getLogoUrl() {
-  return typeof chrome !== "undefined" && chrome.runtime?.getURL ? chrome.runtime.getURL(APP_LOGO_PATH) : "";
-}
 function Header(props) {
-  const scopeLabel = props.scope ? formatScopeLabel(props.scope, props.systems) : "";
   return /* @__PURE__ */ u$7("header", { class: "dm-header", children: [
-    /* @__PURE__ */ u$7("div", { class: "dm-header-brand", children: [
-      /* @__PURE__ */ u$7("img", { class: "dm-header-logo", src: getLogoUrl(), alt: "" }),
-      /* @__PURE__ */ u$7("h1", { class: "dm-header-title", children: /* @__PURE__ */ u$7(h, { size: "middle", color: "app-green", children: "数据管理" }) }),
-      props.scope ? /* @__PURE__ */ u$7("span", { class: "dm-site-chip", title: "当前站点：" + scopeLabel, children: /* @__PURE__ */ u$7(v, { color: "app-teal", variant: "soft", children: [
-        /* @__PURE__ */ u$7(Icon, { name: "globe", size: 16 }),
-        /* @__PURE__ */ u$7("span", { class: "dm-site-chip-text", children: scopeLabel })
-      ] }) }) : null
-    ] }),
+    /* @__PURE__ */ u$7(Brand, { title: "数据管理", site: props.scope ? formatScopeLabel(props.scope, props.systems) : void 0 }),
     /* @__PURE__ */ u$7("div", { class: "dm-header-actions", children: props.children })
   ] });
 }
@@ -4444,7 +4633,7 @@ function HistoryTable(props) {
           children: [
             /* @__PURE__ */ u$7("td", { class: "dm-cell-time", children: [
               formatDisplayTime(entry.createdAt),
-              props.favoritedIds.has(entry.id) ? /* @__PURE__ */ u$7(v, { size: "small", color: "app-yellow", className: "dm-badge", children: "已收藏" }) : null
+              props.favoritedIds.has(entry.id) ? /* @__PURE__ */ u$7(Badge, { children: "已收藏" }) : null
             ] }),
             props.columns.map(function(fieldKey) {
               return /* @__PURE__ */ u$7("td", { children: /* @__PURE__ */ u$7(FieldCell, { fieldKey, value: entry.profile[fieldKey], query: props.query, onCopy: props.onCopyField }) }, fieldKey);
@@ -4487,15 +4676,15 @@ function ImportDialog(props) {
       description,
       onClose: props.onClose,
       footer: count ? /* @__PURE__ */ u$7(M$3, { children: [
-        /* @__PURE__ */ u$7(h$7, { onClick: props.onClose, children: "取消" }),
-        /* @__PURE__ */ u$7(h$7, { type: "primary", disabled: submitting, onClick: function() {
+        /* @__PURE__ */ u$7(Button, { onClick: props.onClose, children: "取消" }),
+        /* @__PURE__ */ u$7(Button, { variant: "primary", disabled: submitting, onClick: function() {
           void submit();
         }, children: [
           "导入 ",
           count,
           " 条"
         ] })
-      ] }) : /* @__PURE__ */ u$7(h$7, { type: "primary", onClick: props.onClose, children: "知道了" }),
+      ] }) : /* @__PURE__ */ u$7(Button, { variant: "primary", onClick: props.onClose, children: "知道了" }),
       children: /* @__PURE__ */ u$7("div", { class: "dm-import-summary", children: [
         /* @__PURE__ */ u$7("div", { class: "dm-import-meta", children: [
           /* @__PURE__ */ u$7("span", { children: "文件" }),
@@ -4525,73 +4714,10 @@ function ImportDialog(props) {
     }
   );
 }
-const SEARCH_INPUT_ID = "dm-search-input";
-function SearchBox(props) {
-  return /* @__PURE__ */ u$7(
-    O$2,
-    {
-      id: SEARCH_INPUT_ID,
-      type: "search",
-      className: "dm-search",
-      shadow: true,
-      size: "small",
-      value: props.value,
-      placeholder: props.placeholder || "搜索姓名、手机号、身份证…",
-      "aria-label": props.label || "搜索数据",
-      prefix: /* @__PURE__ */ u$7(Icon, { name: "search", class: "dm-search-icon" }),
-      suffix: props.value ? null : /* @__PURE__ */ u$7("kbd", { class: "dm-kbd", "aria-hidden": "true", children: "/" }),
-      allowClear: true,
-      clearAriaLabel: "清空搜索",
-      onClear: function() {
-        props.onChange("");
-      },
-      onChange: function(event) {
-        props.onChange(event.currentTarget.value);
-      },
-      onKeyDown: function(event) {
-        if (event.key === "Escape" && props.value) {
-          event.stopPropagation();
-          props.onChange("");
-        }
-      }
-    }
-  );
-}
-function SystemAnomalies(props) {
-  const { system } = props;
-  if (!system.anomalies.length) return null;
-  function titleSystemName(id) {
-    const found = props.systems.find(function(item) {
-      return item.id === id;
-    });
-    return found ? found.name || "未命名系统" : DELETED_SYSTEM_LABEL;
-  }
-  return /* @__PURE__ */ u$7("section", { class: "dm-detail-group", children: [
-    /* @__PURE__ */ u$7("h3", { class: "dm-detail-group-title", children: "异常提醒" }),
-    /* @__PURE__ */ u$7("div", { class: "dm-banner is-warning dm-anomaly-banner", role: "alert", children: [
-      /* @__PURE__ */ u$7(Icon, { name: "alert" }),
-      /* @__PURE__ */ u$7("span", { class: "dm-banner-text", children: "以下页面所在的域名属于本系统，但页面标题命中了其他系统，可能需要调整归属。" }),
-      /* @__PURE__ */ u$7(h$7, { type: "link", size: "small", onClick: function() {
-        props.onDismiss(system.id);
-      }, children: "忽略" })
-    ] }),
-    /* @__PURE__ */ u$7("ul", { class: "dm-anomaly-list", children: system.anomalies.map(function(anomaly) {
-      return /* @__PURE__ */ u$7("li", { class: "dm-anomaly-item", children: [
-        /* @__PURE__ */ u$7("span", { class: "dm-anomaly-title", children: [
-          "标题命中「",
-          titleSystemName(anomaly.titleSystemId),
-          "」"
-        ] }),
-        /* @__PURE__ */ u$7("span", { class: "dm-anomaly-url", title: anomaly.url, children: anomaly.url }),
-        /* @__PURE__ */ u$7("span", { class: "dm-anomaly-time", children: formatDisplayTime(String(anomaly.at)) })
-      ] }, anomaly.titleSystemId + anomaly.url);
-    }) })
-  ] });
-}
 const NAME_MAX_LENGTH = 40;
 function SystemEditor(props) {
   const initialDraft = b$9(function() {
-    return createSystemDraft(props.entry);
+    return createSystemDraft(props.entry, props.hostScope);
   }, [props.entry ? props.entry.id + ":" + props.entry.updatedAt : ""]);
   const [draft, setDraft] = d$b(initialDraft);
   const [saving, setSaving] = d$b(false);
@@ -4621,11 +4747,6 @@ function SystemEditor(props) {
       document.removeEventListener("keydown", handleKeydown);
     };
   }, []);
-  function updateTitles(update) {
-    setDraft(function(current) {
-      return { ...current, titles: update(current.titles) };
-    });
-  }
   function updateEnvironment(index, patch) {
     setDraft(function(current) {
       return {
@@ -4656,8 +4777,8 @@ function SystemEditor(props) {
       footer: /* @__PURE__ */ u$7(M$3, { children: [
         /* @__PURE__ */ u$7("span", { class: "dm-drawer-foot-hint", children: problem || "⌘/Ctrl + S 保存" }),
         /* @__PURE__ */ u$7("span", { class: "dm-drawer-foot-spacer" }),
-        /* @__PURE__ */ u$7(h$7, { onClick: props.onCancel, children: "取消" }),
-        /* @__PURE__ */ u$7(h$7, { type: "primary", htmlType: "submit", form: formId, disabled: !!problem || saving, children: "保存" })
+        /* @__PURE__ */ u$7(Button, { onClick: props.onCancel, children: "取消" }),
+        /* @__PURE__ */ u$7(Button, { variant: "primary", type: "submit", form: formId, disabled: !!problem || saving, children: "保存" })
       ] }),
       children: /* @__PURE__ */ u$7(
         "form",
@@ -4676,26 +4797,21 @@ function SystemEditor(props) {
             props.entry && props.liveEntry && props.liveEntry.updatedAt !== props.entry.updatedAt ? /* @__PURE__ */ u$7("div", { class: "dm-banner is-info", role: "status", children: [
               /* @__PURE__ */ u$7(Icon, { name: "alert" }),
               /* @__PURE__ */ u$7("span", { class: "dm-banner-text", children: "这个系统已在其他页面更新，保存将覆盖那次修改。" }),
-              props.onLoadLatest ? /* @__PURE__ */ u$7(h$7, { type: "link", size: "small", onClick: props.onLoadLatest, children: "载入最新" }) : null
+              props.onLoadLatest ? /* @__PURE__ */ u$7(Button, { variant: "link", onClick: props.onLoadLatest, children: "载入最新" }) : null
             ] }) : null,
-            props.notice,
             /* @__PURE__ */ u$7("section", { class: "dm-detail-group", children: [
               /* @__PURE__ */ u$7("h3", { class: "dm-detail-group-title", children: "基本信息" }),
               /* @__PURE__ */ u$7("label", { class: "dm-form-field", children: [
                 /* @__PURE__ */ u$7("span", { class: "dm-form-label", children: "名称" }),
                 /* @__PURE__ */ u$7(
-                  O$2,
+                  TextInput,
                   {
-                    className: "dm-field-input",
-                    shadow: true,
-                    type: "text",
                     maxLength: NAME_MAX_LENGTH,
                     value: draft.name,
                     placeholder: "如：客户管理系统",
-                    onChange: function(event) {
-                      const value = event.currentTarget.value;
+                    onChange: function(name) {
                       setDraft(function(current) {
-                        return { ...current, name: value };
+                        return { ...current, name };
                       });
                     }
                   }
@@ -4703,61 +4819,15 @@ function SystemEditor(props) {
               ] })
             ] }),
             /* @__PURE__ */ u$7("section", { class: "dm-detail-group is-compact", children: [
-              /* @__PURE__ */ u$7("h3", { class: "dm-detail-group-title", children: "标题关键词" }),
-              /* @__PURE__ */ u$7("p", { class: "dm-form-hint", children: "页面标题包含任一关键词时归入该系统。「Vite App」等通用标题不能作为关键词。" }),
-              draft.titles.map(function(title, index) {
-                return /* @__PURE__ */ u$7("div", { class: "dm-row-field", children: [
-                  /* @__PURE__ */ u$7(
-                    O$2,
-                    {
-                      className: "dm-field-input",
-                      shadow: true,
-                      type: "text",
-                      value: title,
-                      placeholder: "如：客户管理",
-                      "aria-label": "标题关键词 " + (index + 1),
-                      onChange: function(event) {
-                        const value = event.currentTarget.value;
-                        updateTitles(function(titles) {
-                          return titles.map(function(item, position) {
-                            return position === index ? value : item;
-                          });
-                        });
-                      }
-                    }
-                  ),
-                  /* @__PURE__ */ u$7(
-                    IconButton,
-                    {
-                      icon: "close",
-                      label: "删除关键词",
-                      onClick: function() {
-                        updateTitles(function(titles) {
-                          return titles.filter(function(_item, position) {
-                            return position !== index;
-                          });
-                        });
-                      }
-                    }
-                  )
-                ] }, index);
-              }),
-              /* @__PURE__ */ u$7("div", { children: /* @__PURE__ */ u$7(h$7, { type: "dashed", size: "small", icon: /* @__PURE__ */ u$7(Icon, { name: "plus" }), onClick: function() {
-                updateTitles(function(titles) {
-                  return titles.concat("");
-                });
-              }, children: "添加关键词" }) })
-            ] }),
-            /* @__PURE__ */ u$7("section", { class: "dm-detail-group is-compact", children: [
               /* @__PURE__ */ u$7("h3", { class: "dm-detail-group-title", children: "环境" }),
+              /* @__PURE__ */ u$7("p", { class: "dm-form-hint", children: "页面地址与任一环境的全部已填字段一致时归入该系统；同时符合多个系统时，填写条件更多的优先。" }),
               draft.environments.map(function(environment, index) {
                 const prefix = "dm-env-" + index;
                 return /* @__PURE__ */ u$7("div", { class: "dm-env-card", "data-env-index": index, children: [
                   /* @__PURE__ */ u$7("div", { class: "dm-env-card-head", children: [
                     /* @__PURE__ */ u$7("span", { class: "dm-env-card-title", children: [
                       "环境 ",
-                      index + 1,
-                      environment.autoAdded ? /* @__PURE__ */ u$7(v, { size: "small", color: "app-blue", className: "dm-badge", children: "自动" }) : null
+                      index + 1
                     ] }),
                     /* @__PURE__ */ u$7(
                       IconButton,
@@ -4782,16 +4852,13 @@ function SystemEditor(props) {
                     /* @__PURE__ */ u$7("div", { class: "dm-form-field", children: [
                       /* @__PURE__ */ u$7("label", { class: "dm-form-label", for: prefix + "-host", children: "hostname" }),
                       /* @__PURE__ */ u$7(
-                        O$2,
+                        TextInput,
                         {
-                          className: "dm-field-input",
-                          shadow: true,
                           id: prefix + "-host",
-                          type: "text",
                           value: environment.hostname,
                           placeholder: "如：localhost 或 test.example.com",
-                          onChange: function(event) {
-                            updateEnvironment(index, { hostname: event.currentTarget.value });
+                          onChange: function(hostname) {
+                            updateEnvironment(index, { hostname });
                           }
                         }
                       )
@@ -4799,17 +4866,14 @@ function SystemEditor(props) {
                     /* @__PURE__ */ u$7("div", { class: "dm-form-field", children: [
                       /* @__PURE__ */ u$7("label", { class: "dm-form-label", for: prefix + "-port", children: "端口" }),
                       /* @__PURE__ */ u$7(
-                        O$2,
+                        TextInput,
                         {
-                          className: "dm-field-input",
-                          shadow: true,
                           id: prefix + "-port",
-                          type: "text",
                           inputMode: "numeric",
                           value: environment.port,
-                          placeholder: "可留空",
-                          onChange: function(event) {
-                            updateEnvironment(index, { port: event.currentTarget.value });
+                          placeholder: "留空表示默认端口",
+                          onChange: function(port) {
+                            updateEnvironment(index, { port });
                           }
                         }
                       )
@@ -4817,36 +4881,29 @@ function SystemEditor(props) {
                     /* @__PURE__ */ u$7("div", { class: "dm-form-field is-wide", children: [
                       /* @__PURE__ */ u$7("label", { class: "dm-form-label", for: prefix + "-path", children: "末端 path（可选）" }),
                       /* @__PURE__ */ u$7(
-                        O$2,
+                        TextInput,
                         {
-                          className: "dm-field-input",
-                          shadow: true,
                           id: prefix + "-path",
-                          type: "text",
                           value: environment.lastPath,
                           placeholder: "URL 路径的最后一段，如 login；留空则不参与匹配",
-                          onChange: function(event) {
-                            updateEnvironment(index, { lastPath: event.currentTarget.value });
+                          onChange: function(lastPath) {
+                            updateEnvironment(index, { lastPath });
                           }
                         }
                       )
                     ] })
                   ] }),
                   /* @__PURE__ */ u$7("div", { class: "dm-form-field", children: [
-                    /* @__PURE__ */ u$7("span", { class: "dm-form-label", children: "标识参数（可选）" }),
+                    /* @__PURE__ */ u$7("span", { class: "dm-form-label", children: "标识参数 query（可选）" }),
                     environment.query.map(function(row, rowIndex) {
                       return /* @__PURE__ */ u$7("div", { class: "dm-query-row", children: [
                         /* @__PURE__ */ u$7(
-                          O$2,
+                          TextInput,
                           {
-                            className: "dm-field-input",
-                            shadow: true,
-                            type: "text",
                             value: row.key,
                             placeholder: "参数名",
-                            "aria-label": "环境 " + (index + 1) + " 参数名 " + (rowIndex + 1),
-                            onChange: function(event) {
-                              const value = event.currentTarget.value;
+                            label: "环境 " + (index + 1) + " 参数名 " + (rowIndex + 1),
+                            onChange: function(value) {
                               updateEnvironment(index, {
                                 query: environment.query.map(function(item, position) {
                                   return position === rowIndex ? { ...item, key: value } : item;
@@ -4857,16 +4914,12 @@ function SystemEditor(props) {
                         ),
                         /* @__PURE__ */ u$7("span", { class: "dm-query-equals", "aria-hidden": "true", children: "=" }),
                         /* @__PURE__ */ u$7(
-                          O$2,
+                          TextInput,
                           {
-                            className: "dm-field-input",
-                            shadow: true,
-                            type: "text",
                             value: row.value,
                             placeholder: "值",
-                            "aria-label": "环境 " + (index + 1) + " 参数值 " + (rowIndex + 1),
-                            onChange: function(event) {
-                              const value = event.currentTarget.value;
+                            label: "环境 " + (index + 1) + " 参数值 " + (rowIndex + 1),
+                            onChange: function(value) {
                               updateEnvironment(index, {
                                 query: environment.query.map(function(item, position) {
                                   return position === rowIndex ? { ...item, value } : item;
@@ -4891,17 +4944,35 @@ function SystemEditor(props) {
                         )
                       ] }, rowIndex);
                     }),
-                    /* @__PURE__ */ u$7("div", { children: /* @__PURE__ */ u$7(h$7, { type: "dashed", size: "small", icon: /* @__PURE__ */ u$7(Icon, { name: "plus" }), onClick: function() {
-                      updateEnvironment(index, { query: environment.query.concat({ key: "", value: "" }) });
-                    }, children: "添加参数" }) })
+                    /* @__PURE__ */ u$7("div", { children: /* @__PURE__ */ u$7(
+                      Button,
+                      {
+                        variant: "ghost",
+                        small: true,
+                        icon: "plus",
+                        onClick: function() {
+                          updateEnvironment(index, { query: environment.query.concat({ key: "", value: "" }) });
+                        },
+                        children: "添加参数"
+                      }
+                    ) })
                   ] })
                 ] }, index);
               }),
-              /* @__PURE__ */ u$7("div", { children: /* @__PURE__ */ u$7(h$7, { type: "dashed", size: "small", icon: /* @__PURE__ */ u$7(Icon, { name: "plus" }), onClick: function() {
-                setDraft(function(current) {
-                  return { ...current, environments: current.environments.concat(createBlankEnvironmentDraft()) };
-                });
-              }, children: "添加环境" }) })
+              /* @__PURE__ */ u$7("div", { children: /* @__PURE__ */ u$7(
+                Button,
+                {
+                  variant: "ghost",
+                  small: true,
+                  icon: "plus",
+                  onClick: function() {
+                    setDraft(function(current) {
+                      return { ...current, environments: current.environments.concat(createBlankEnvironmentDraft()) };
+                    });
+                  },
+                  children: "添加环境"
+                }
+              ) })
             ] })
           ]
         }
@@ -4909,11 +4980,6 @@ function SystemEditor(props) {
     }
   );
 }
-const STATUS_COLORS = {
-  enabled: "app-green",
-  disabled: "default",
-  anomaly: "app-orange"
-};
 function SystemsTable(props) {
   return /* @__PURE__ */ u$7("div", { class: "dm-table-shell", children: /* @__PURE__ */ u$7("table", { class: "dm-table dm-systems-table", children: [
     /* @__PURE__ */ u$7("thead", { children: /* @__PURE__ */ u$7("tr", { children: [
@@ -4928,6 +4994,7 @@ function SystemsTable(props) {
     ] }) }),
     /* @__PURE__ */ u$7("tbody", { children: props.systems.map(function(system) {
       const status = getSystemStatus(system, props.enabledMap);
+      const environments = system.environments.map(formatEnvironment).join("、");
       const stats = props.stats[system.id] || { favorites: 0, history: 0, annotations: 0 };
       return /* @__PURE__ */ u$7(
         "tr",
@@ -4944,7 +5011,7 @@ function SystemsTable(props) {
           children: [
             /* @__PURE__ */ u$7("td", { children: /* @__PURE__ */ u$7("div", { class: "dm-title-cell", children: [
               /* @__PURE__ */ u$7("span", { class: "dm-title-text", children: /* @__PURE__ */ u$7(Highlight, { text: system.name || "未命名系统", query: props.query }) }),
-              system.titles.length ? /* @__PURE__ */ u$7("span", { class: "dm-title-note", title: system.titles.join("、"), children: /* @__PURE__ */ u$7(Highlight, { text: system.titles.join("、"), query: props.query }) }) : null
+              environments ? /* @__PURE__ */ u$7("span", { class: "dm-title-note", title: environments, children: /* @__PURE__ */ u$7(Highlight, { text: environments, query: props.query }) }) : null
             ] }) }),
             /* @__PURE__ */ u$7("td", { children: /* @__PURE__ */ u$7("div", { class: "dm-id-cell", children: [
               /* @__PURE__ */ u$7("span", { class: "dm-cell-value is-mono", title: system.id, children: system.id }),
@@ -4953,7 +5020,7 @@ function SystemsTable(props) {
               } })
             ] }) }),
             /* @__PURE__ */ u$7("td", { class: "dm-col-number", children: system.environments.length }),
-            /* @__PURE__ */ u$7("td", { children: /* @__PURE__ */ u$7(v, { size: "small", variant: "soft", color: STATUS_COLORS[status], className: "dm-status", children: SYSTEM_STATUS_LABELS[status] }) }),
+            /* @__PURE__ */ u$7("td", { children: /* @__PURE__ */ u$7(StatusTag, { tone: status === "enabled" ? "success" : "neutral", children: SYSTEM_STATUS_LABELS[status] }) }),
             /* @__PURE__ */ u$7("td", { class: "dm-col-number", children: stats.favorites }),
             /* @__PURE__ */ u$7("td", { class: "dm-col-number", children: stats.history }),
             /* @__PURE__ */ u$7("td", { class: "dm-col-number", children: stats.annotations }),
@@ -4999,7 +5066,6 @@ function Toolbar(props) {
             event.currentTarget.parentElement?.querySelector('[data-view="' + next + '"]')?.focus();
           },
           children: [
-            /* @__PURE__ */ u$7("span", { class: "dm-tab-dot", "aria-hidden": "true", children: active ? "●" : "○" }),
             VIEW_LABELS[item],
             /* @__PURE__ */ u$7("span", { class: "dm-tab-count", children: props.counts[item] })
           ]
@@ -5059,10 +5125,10 @@ function useConfirm() {
         settle(false);
       },
       footer: /* @__PURE__ */ u$7(M$3, { children: [
-        /* @__PURE__ */ u$7(h$7, { onClick: function() {
+        /* @__PURE__ */ u$7(Button, { autoFocus: true, onClick: function() {
           settle(false);
         }, children: pending.cancelLabel || "取消" }),
-        /* @__PURE__ */ u$7(h$7, { type: "primary", danger: pending.danger, onClick: function() {
+        /* @__PURE__ */ u$7(Button, { variant: "primary", danger: pending.danger, onClick: function() {
           settle(true);
         }, children: pending.confirmLabel || "确定" })
       ] })
@@ -5155,9 +5221,6 @@ function createSystemCommands(send) {
     },
     remove(id, targetScope) {
       return run({ type: "delete-system", id, targetScope }, "删除失败，请重试");
-    },
-    dismiss(systemId) {
-      return run({ type: "dismiss-anomalies", systemId }, "操作失败，请重试");
     }
   };
 }
@@ -5243,33 +5306,9 @@ function useSystems() {
     if (!result.ok) throw new Error(result.message);
     await reload();
   }, [reload]);
-  const dismiss = j$2(async function(id) {
-    const result = await systemCommands.dismiss(id);
-    if (!result.ok) throw new Error(result.message);
-    await reload();
-  }, [reload]);
-  return { ...state, reload, save, remove, dismiss };
+  return { ...state, reload, save, remove };
 }
-const TOAST_DURATION_SECONDS = 2.4;
-const TOAST_KEY = "dm-toast";
-const NOTIFICATION_TYPES = {
-  info: "info",
-  success: "success",
-  warning: "warning",
-  danger: "error"
-};
-function useToast() {
-  const showToast = j$2(function(message, tone = "info") {
-    M$1.open({
-      key: TOAST_KEY,
-      message,
-      type: NOTIFICATION_TYPES[tone],
-      duration: TOAST_DURATION_SECONDS,
-      position: "top"
-    });
-  }, []);
-  return { showToast };
-}
+const SEARCH_INPUT_ID = "data-manager-search";
 function App() {
   const route = b$9(function() {
     return parseDataManagerPageLocation(window.location.search);
@@ -5287,7 +5326,7 @@ function App() {
   const records = useRecords(scope);
   const systemsState = useSystems();
   const { columns, setViewColumns } = useColumnPreferences();
-  const { showToast } = useToast();
+  const { showToast, toastNode } = useToast();
   const { confirm, confirmDialog } = useConfirm();
   const visibleFavorites = records.favorites.filter(function(entry) {
     return matchesQuery(entry.profile, [getFavoriteTitle(entry), entry.note], query);
@@ -5336,6 +5375,10 @@ function App() {
   A$6(function() {
     if (routeSystemHandledRef.current || !route.systemId || route.view !== "systems" || !systemsState.loaded) return;
     routeSystemHandledRef.current = true;
+    if (route.systemId === NEW_SYSTEM_ROUTE_ID) {
+      setDrawer({ mode: "system-edit", snapshot: null, hostScope: scope });
+      return;
+    }
     const target = systemsState.systems.find(function(system) {
       return system.id === route.systemId;
     });
@@ -5586,7 +5629,7 @@ function App() {
     void changeDrawer({ mode: "system-edit", snapshot: system });
   }
   function renderNoMatch() {
-    return /* @__PURE__ */ u$7(EmptyState, { icon: "search", title: "没有匹配的数据", description: "没有找到包含「" + query.trim() + "」的数据。", children: /* @__PURE__ */ u$7(h$7, { onClick: function() {
+    return /* @__PURE__ */ u$7(EmptyState, { icon: "search", title: "没有匹配的数据", description: "没有找到包含「" + query.trim() + "」的数据。", children: /* @__PURE__ */ u$7(Button, { onClick: function() {
       setQuery("");
     }, children: "清空搜索" }) });
   }
@@ -5598,6 +5641,7 @@ function App() {
         SystemEditor,
         {
           entry: snapshot,
+          hostScope: drawer.hostScope,
           liveEntry: snapshot ? editingSystemLive : void 0,
           onLoadLatest: function() {
             if (editingSystemLive) {
@@ -5611,19 +5655,7 @@ function App() {
           onSave: handleSaveSystem,
           onDirtyChange: function(dirty) {
             editorDirtyRef.current = dirty;
-          },
-          notice: editingSystemLive ? /* @__PURE__ */ u$7(
-            SystemAnomalies,
-            {
-              system: editingSystemLive,
-              systems: systemsState.systems,
-              onDismiss: function(id) {
-                void runSafely(function() {
-                  return systemsState.dismiss(id);
-                });
-              }
-            }
-          ) : null
+          }
         },
         snapshot ? "edit-" + snapshot.id + "-" + snapshot.updatedAt : "create-system"
       );
@@ -5668,13 +5700,13 @@ function App() {
             void changeDrawer(null);
           },
           footer: /* @__PURE__ */ u$7(M$3, { children: [
-            /* @__PURE__ */ u$7(h$7, { icon: /* @__PURE__ */ u$7(Icon, { name: "copy" }), onClick: function() {
+            /* @__PURE__ */ u$7(Button, { icon: "copy", onClick: function() {
               void copyProfile(entry.profile);
             }, children: "复制整组" }),
-            /* @__PURE__ */ u$7(h$7, { icon: /* @__PURE__ */ u$7(Icon, { name: "edit" }), onClick: function() {
+            /* @__PURE__ */ u$7(Button, { icon: "edit", onClick: function() {
               startEdit(entry);
             }, children: "编辑" }),
-            /* @__PURE__ */ u$7(h$7, { icon: /* @__PURE__ */ u$7(Icon, { name: "share" }), onClick: function() {
+            /* @__PURE__ */ u$7(Button, { icon: "share", onClick: function() {
               setCopyTargetId(entry.id);
             }, children: "复制到其他站点" }),
             /* @__PURE__ */ u$7("span", { class: "dm-drawer-foot-spacer" }),
@@ -5710,10 +5742,10 @@ function App() {
             void changeDrawer(null);
           },
           footer: /* @__PURE__ */ u$7(M$3, { children: [
-            /* @__PURE__ */ u$7(h$7, { icon: /* @__PURE__ */ u$7(Icon, { name: "copy" }), onClick: function() {
+            /* @__PURE__ */ u$7(Button, { icon: "copy", onClick: function() {
               void copyProfile(entry.profile);
             }, children: "复制整组" }),
-            /* @__PURE__ */ u$7(h$7, { icon: /* @__PURE__ */ u$7(Icon, { name: "star" }), onClick: function() {
+            /* @__PURE__ */ u$7(Button, { icon: "star", onClick: function() {
               void runSafely(function() {
                 return handleHistoryFavorite(entry.id);
               });
@@ -5733,8 +5765,8 @@ function App() {
         {
           icon: "system",
           title: "还没有系统",
-          description: "在目标网站打开 place-fill 并开启智能功能后，会自动记录系统；也可以手动新增，把多个环境归到同一个系统。",
-          children: /* @__PURE__ */ u$7(h$7, { type: "primary", icon: /* @__PURE__ */ u$7(Icon, { name: "plus" }), onClick: openCreateSystem, children: "新增系统" })
+          description: "在目标网站的 place-fill 设置中点击「登记系统」，或在这里手动新增；多个环境可以归到同一个系统。",
+          children: /* @__PURE__ */ u$7(Button, { variant: "primary", icon: "plus", onClick: openCreateSystem, children: "新增系统" })
         }
       );
     }
@@ -5782,7 +5814,7 @@ function App() {
         return /* @__PURE__ */ u$7(
           EmptyState,
           {
-            icon: "clock",
+            icon: "history",
             title: "还没有生成记录",
             description: "在当前站点的插件面板里生成数据后，记录会出现在这里，可复制或收藏为常用数据。"
           }
@@ -5823,7 +5855,7 @@ function App() {
           icon: "star",
           title: "还没有常用数据",
           description: "常用数据可在填表时优先推荐。你可以手动新增，或从生成记录中收藏。",
-          children: /* @__PURE__ */ u$7(h$7, { type: "primary", icon: /* @__PURE__ */ u$7(Icon, { name: "plus" }), onClick: openCreate, children: "新增常用数据" })
+          children: /* @__PURE__ */ u$7(Button, { variant: "primary", icon: "plus", onClick: openCreate, children: "新增常用数据" })
         }
       );
     }
@@ -5866,15 +5898,34 @@ function App() {
       }
     );
   }
-  return /* @__PURE__ */ u$7(i$a, { type: "default", className: "dm-app", children: [
+  return /* @__PURE__ */ u$7(AppShell, { children: [
     /* @__PURE__ */ u$7(Header, { scope, systems: systemsState.systems, children: [
-      view === "systems" ? /* @__PURE__ */ u$7(h$7, { type: "primary", icon: /* @__PURE__ */ u$7(Icon, { name: "plus" }), onClick: openCreateSystem, children: "新增系统" }) : null,
+      view === "systems" ? /* @__PURE__ */ u$7(Button, { variant: "primary", icon: "plus", onClick: openCreateSystem, children: "新增系统" }) : null,
       scope && view === "favorites" ? /* @__PURE__ */ u$7(M$3, { children: [
-        /* @__PURE__ */ u$7(h$7, { type: "text", icon: /* @__PURE__ */ u$7(Icon, { name: "upload" }), title: "从导出的 JSON 文件导入常用数据", onClick: function() {
-          importInputRef.current?.click();
-        }, children: "导入" }),
-        /* @__PURE__ */ u$7(h$7, { type: "text", icon: /* @__PURE__ */ u$7(Icon, { name: "download" }), title: "导出当前站点的常用数据", disabled: !records.favorites.length, onClick: handleExport, children: "导出" }),
-        /* @__PURE__ */ u$7(h$7, { type: "primary", icon: /* @__PURE__ */ u$7(Icon, { name: "plus" }), onClick: openCreate, children: "新增" }),
+        /* @__PURE__ */ u$7(
+          Button,
+          {
+            variant: "ghost",
+            icon: "upload",
+            title: "从导出的 JSON 文件导入常用数据",
+            onClick: function() {
+              importInputRef.current?.click();
+            },
+            children: "导入"
+          }
+        ),
+        /* @__PURE__ */ u$7(
+          Button,
+          {
+            variant: "ghost",
+            icon: "download",
+            title: "导出当前站点的常用数据",
+            disabled: !records.favorites.length,
+            onClick: handleExport,
+            children: "导出"
+          }
+        ),
+        /* @__PURE__ */ u$7(Button, { variant: "primary", icon: "plus", onClick: openCreate, children: "新增" }),
         /* @__PURE__ */ u$7(
           "input",
           {
@@ -5915,12 +5966,14 @@ function App() {
         },
         children: [
           scope || view === "systems" ? /* @__PURE__ */ u$7(
-            SearchBox,
+            SearchInput,
             {
+              id: SEARCH_INPUT_ID,
+              hotkey: "/",
               value: query,
               onChange: setQuery,
-              placeholder: view === "systems" ? "搜索系统名称、关键词、域名…" : void 0,
-              label: view === "systems" ? "搜索系统" : void 0
+              placeholder: view === "systems" ? "搜索系统名称、环境…" : "搜索姓名、手机号、身份证…",
+              label: view === "systems" ? "搜索系统" : "搜索数据"
             }
           ) : null,
           scope && view !== "systems" ? /* @__PURE__ */ u$7(
@@ -5940,6 +5993,7 @@ function App() {
       /* @__PURE__ */ u$7("section", { class: "dm-main", role: "tabpanel", "aria-label": VIEW_LABELS[view], children: renderWorkspace() }),
       renderDrawer()
     ] }),
+    toastNode,
     copyTarget ? /* @__PURE__ */ u$7(
       CopyToSitesDialog,
       {

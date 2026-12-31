@@ -1,8 +1,7 @@
 import { getFieldLabel, type HistoryEntry, type ProfileFieldKey } from "../page-model";
-import { Tag } from "animal-island-ui";
 import { formatDisplayTime } from "../lib/display";
+import { Badge, IconButton } from "../ui";
 import { FieldCell } from "./field-cell";
-import { IconButton } from "./icon-button";
 
 export function HistoryTable(props: {
   entries: HistoryEntry[];
@@ -42,7 +41,7 @@ export function HistoryTable(props: {
               >
                 <td class="dm-cell-time">
                   {formatDisplayTime(entry.createdAt)}
-                  {props.favoritedIds.has(entry.id) ? <Tag size="small" color="app-yellow" className="dm-badge">已收藏</Tag> : null}
+                  {props.favoritedIds.has(entry.id) ? <Badge>已收藏</Badge> : null}
                 </td>
                 {props.columns.map(function (fieldKey) {
                   return (

@@ -50,7 +50,8 @@ test("background handles toolbar toggle and editable context menus", () => {
   assert.match(script, /message\.type === "select-system"/);
   assert.match(script, /message\.type === "list-systems"/);
   assert.match(script, /chrome\.tabs\.onRemoved\.addListener/);
-  assert.match(script, /https:\/\/api\.github\.com\/repos\/coldShan\/place-fill\/releases\/latest/);
+  // 最新 Release 地址与请求细节见 extension-update.test.mjs
+  assert.match(script, /"src\/extension-update\.js"/);
   assert.match(script, /chrome\.tabs\.create\(\{\s*url:/);
 });
 

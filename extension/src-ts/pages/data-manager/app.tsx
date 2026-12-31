@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Background, Button } from "animal-island-ui";
 import {
   buildDataManagerPageUrl,
+  NEW_SYSTEM_ROUTE_ID,
   parseDataManagerPageLocation,
   type DataManagerView
 } from "../../shared/data-manager-routing";
@@ -39,17 +39,12 @@ import { buildSystemFromDraft, getSystemRouteParam, matchesSystemQuery, type Sys
 import { ColumnPicker } from "./components/column-picker";
 import { CopyToSitesDialog } from "./components/copy-to-sites-dialog";
 import { DeleteSystemDialog } from "./components/delete-system-dialog";
-import { EmptyState } from "./components/empty-state";
 import { FavoriteEditor, type FavoriteDraft } from "./components/favorite-editor";
 import { FavoritesTable } from "./components/favorites-table";
 import { Header } from "./components/header";
 import { HistoryTable } from "./components/history-table";
 import { ImportDialog } from "./components/import-dialog";
-import { Icon } from "./components/icon";
-import { IconButton } from "./components/icon-button";
 import { DrawerShell, ProfileDetails } from "./components/record-drawer";
-import { SEARCH_INPUT_ID, SearchBox } from "./components/search-box";
-import { SystemAnomalies } from "./components/system-anomalies";
 import { SystemEditor } from "./components/system-editor";
 import { SystemsTable } from "./components/systems-table";
 import { Toolbar, VIEW_LABELS } from "./components/toolbar";
@@ -57,7 +52,9 @@ import { useColumnPreferences } from "./state/use-column-preferences";
 import { useConfirm } from "./state/use-confirm";
 import { useRecords } from "./state/use-records";
 import { useSystems } from "./state/use-systems";
-import { useToast } from "./state/use-toast";
+import { AppShell, Button, EmptyState, IconButton, SearchInput, useToast } from "./ui";
+
+const SEARCH_INPUT_ID = "data-manager-search";
 
 type ImportPreview = {
   fileName: string;
@@ -71,7 +68,7 @@ type DrawerState =
   | { mode: "view"; view: DataManagerView; id: string }
   | { mode: "edit"; id: string; snapshot: FavoriteEntry }
   | { mode: "create" }
-  | { mode: "system-edit"; snapshot: SystemProfile | null };
+  | { mode: "system-edit"; snapshot: SystemProfile | null; hostScope?: string };
 
 export function App() {
   const route = useMemo(function () {
@@ -90,7 +87,7 @@ export function App() {
   const records = useRecords(scope);
   const systemsState = useSystems();
   const { columns, setViewColumns } = useColumnPreferences();
-  const { showToast } = useToast();
+  const { showToast, toastNode } = useToast();
   const { confirm, confirmDialog } = useConfirm();
 
   const visibleFavorites = records.favorites.filter(function (entry) {
@@ -145,6 +142,10 @@ export function App() {
   useEffect(function () {
     if (routeSystemHandledRef.current || !route.systemId || route.view !== "systems" || !systemsState.loaded) return;
     routeSystemHandledRef.current = true;
+    if (route.systemId === NEW_SYSTEM_ROUTE_ID) {
+      setDrawer({ mode: "system-edit", snapshot: null, hostScope: scope });
+      return;
+    }
     const target = systemsState.systems.find(function (system) { return system.id === route.systemId; });
     if (target) {
       setDrawer({ mode: "system-edit", snapshot: target });
@@ -428,6 +429,7 @@ export function App() {
         <SystemEditor
           key={snapshot ? "edit-" + snapshot.id + "-" + snapshot.updatedAt : "create-system"}
           entry={snapshot}
+          hostScope={drawer.hostScope}
           liveEntry={snapshot ? editingSystemLive : undefined}
           onLoadLatest={function () {
             if (editingSystemLive) {
@@ -440,13 +442,6 @@ export function App() {
           }}
           onSave={handleSaveSystem}
           onDirtyChange={function (dirty) { editorDirtyRef.current = dirty; }}
-          notice={editingSystemLive ? (
-            <SystemAnomalies
-              system={editingSystemLive}
-              systems={systemsState.systems}
-              onDismiss={function (id) { void runSafely(function () { return systemsState.dismiss(id); }); }}
-            />
-          ) : null}
         />
       );
     }
@@ -485,15 +480,9 @@ export function App() {
           onClose={function () { void changeDrawer(null); }}
           footer={
             <>
-              <Button icon={<Icon name="copy" />} onClick={function () { void copyProfile(entry.profile); }}>
-                复制整组
-              </Button>
-              <Button icon={<Icon name="edit" />} onClick={function () { startEdit(entry); }}>
-                编辑
-              </Button>
-              <Button icon={<Icon name="share" />} onClick={function () { setCopyTargetId(entry.id); }}>
-                复制到其他站点
-              </Button>
+              <Button icon="copy" onClick={function () { void copyProfile(entry.profile); }}>复制整组</Button>
+              <Button icon="edit" onClick={function () { startEdit(entry); }}>编辑</Button>
+              <Button icon="share" onClick={function () { setCopyTargetId(entry.id); }}>复制到其他站点</Button>
               <span class="dm-drawer-foot-spacer" />
               <IconButton
                 icon="trash"
@@ -520,10 +509,8 @@ export function App() {
           onClose={function () { void changeDrawer(null); }}
           footer={
             <>
-              <Button icon={<Icon name="copy" />} onClick={function () { void copyProfile(entry.profile); }}>
-                复制整组
-              </Button>
-              <Button icon={<Icon name="star" />} onClick={function () { void runSafely(function () { return handleHistoryFavorite(entry.id); }); }}>
+              <Button icon="copy" onClick={function () { void copyProfile(entry.profile); }}>复制整组</Button>
+              <Button icon="star" onClick={function () { void runSafely(function () { return handleHistoryFavorite(entry.id); }); }}>
                 {favorited ? "查看常用数据" : "收藏"}
               </Button>
             </>
@@ -543,11 +530,9 @@ export function App() {
         <EmptyState
           icon="system"
           title="还没有系统"
-          description="在目标网站打开 place-fill 并开启智能功能后，会自动记录系统；也可以手动新增，把多个环境归到同一个系统。"
+          description="在目标网站的 place-fill 设置中点击「登记系统」，或在这里手动新增；多个环境可以归到同一个系统。"
         >
-          <Button type="primary" icon={<Icon name="plus" />} onClick={openCreateSystem}>
-            新增系统
-          </Button>
+          <Button variant="primary" icon="plus" onClick={openCreateSystem}>新增系统</Button>
         </EmptyState>
       );
     }
@@ -589,7 +574,7 @@ export function App() {
       if (!records.history.length) {
         return (
           <EmptyState
-            icon="clock"
+            icon="history"
             title="还没有生成记录"
             description="在当前站点的插件面板里生成数据后，记录会出现在这里，可复制或收藏为常用数据。"
           />
@@ -621,9 +606,7 @@ export function App() {
           title="还没有常用数据"
           description="常用数据可在填表时优先推荐。你可以手动新增，或从生成记录中收藏。"
         >
-          <Button type="primary" icon={<Icon name="plus" />} onClick={openCreate}>
-            新增常用数据
-          </Button>
+          <Button variant="primary" icon="plus" onClick={openCreate}>新增常用数据</Button>
         </EmptyState>
       );
     }
@@ -653,24 +636,31 @@ export function App() {
   }
 
   return (
-    <Background type="default" className="dm-app">
+    <AppShell>
       <Header scope={scope} systems={systemsState.systems}>
         {view === "systems" ? (
-          <Button type="primary" icon={<Icon name="plus" />} onClick={openCreateSystem}>
-            新增系统
-          </Button>
+          <Button variant="primary" icon="plus" onClick={openCreateSystem}>新增系统</Button>
         ) : null}
         {scope && view === "favorites" ? (
           <>
-            <Button type="text" icon={<Icon name="upload" />} title="从导出的 JSON 文件导入常用数据" onClick={function () { importInputRef.current?.click(); }}>
+            <Button
+              variant="ghost"
+              icon="upload"
+              title="从导出的 JSON 文件导入常用数据"
+              onClick={function () { importInputRef.current?.click(); }}
+            >
               导入
             </Button>
-            <Button type="text" icon={<Icon name="download" />} title="导出当前站点的常用数据" disabled={!records.favorites.length} onClick={handleExport}>
+            <Button
+              variant="ghost"
+              icon="download"
+              title="导出当前站点的常用数据"
+              disabled={!records.favorites.length}
+              onClick={handleExport}
+            >
               导出
             </Button>
-            <Button type="primary" icon={<Icon name="plus" />} onClick={openCreate}>
-              新增
-            </Button>
+            <Button variant="primary" icon="plus" onClick={openCreate}>新增</Button>
             <input
               ref={importInputRef}
               type="file"
@@ -705,11 +695,13 @@ export function App() {
         }}
       >
         {scope || view === "systems" ? (
-          <SearchBox
+          <SearchInput
+            id={SEARCH_INPUT_ID}
+            hotkey="/"
             value={query}
             onChange={setQuery}
-            placeholder={view === "systems" ? "搜索系统名称、关键词、域名…" : undefined}
-            label={view === "systems" ? "搜索系统" : undefined}
+            placeholder={view === "systems" ? "搜索系统名称、环境…" : "搜索姓名、手机号、身份证…"}
+            label={view === "systems" ? "搜索系统" : "搜索数据"}
           />
         ) : null}
         {scope && view !== "systems" ? (
@@ -726,6 +718,7 @@ export function App() {
         </section>
         {renderDrawer()}
       </div>
+      {toastNode}
       {copyTarget ? (
         <CopyToSitesDialog
           scope={scope}
@@ -752,6 +745,6 @@ export function App() {
         />
       ) : null}
       {confirmDialog}
-    </Background>
+    </AppShell>
   );
 }

@@ -1,10 +1,9 @@
 import { useState } from "preact/hooks";
-import { Button } from "animal-island-ui";
 import type { ImportedFavorite } from "../lib/import-export";
 import type { SystemProfile } from "../../../shared/system-scope";
 import { getFavoriteTitle } from "../lib/display";
 import { formatScopeLabel } from "../lib/scope-label";
-import { Dialog } from "./dialog";
+import { Button, Dialog } from "../ui";
 
 const PREVIEW_LIMIT = 5;
 
@@ -43,12 +42,10 @@ export function ImportDialog(props: {
         count ? (
           <>
             <Button onClick={props.onClose}>取消</Button>
-            <Button type="primary" disabled={submitting} onClick={function () { void submit(); }}>
-              导入 {count} 条
-            </Button>
+            <Button variant="primary" disabled={submitting} onClick={function () { void submit(); }}>导入 {count} 条</Button>
           </>
         ) : (
-          <Button type="primary" onClick={props.onClose}>知道了</Button>
+          <Button variant="primary" onClick={props.onClose}>知道了</Button>
         )
       }
     >

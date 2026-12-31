@@ -1,13 +1,10 @@
 import { Button } from "animal-island-ui";
-import { Icon, type IconName } from "./icon";
+import { Icon } from "./icon";
+import type { IconButtonProps } from "./types";
 
-export function IconButton(props: {
-  icon: IconName;
-  label: string;
-  onClick: () => void;
-  tone?: "accent" | "danger";
-  disabled?: boolean;
-}) {
+const STAR_FILL = "#f5c31c";
+
+export function IconButton(props: IconButtonProps) {
   return (
     <Button
       type="text"
@@ -16,7 +13,7 @@ export function IconButton(props: {
       aria-label={props.label}
       title={props.label}
       disabled={props.disabled}
-      icon={<Icon name={props.icon} fill={props.tone === "accent" && props.icon === "star" ? "#f5c31c" : undefined} />}
+      icon={<Icon name={props.icon} fill={props.tone === "accent" ? STAR_FILL : undefined} />}
       onClick={function (event) {
         event.stopPropagation();
         props.onClick();

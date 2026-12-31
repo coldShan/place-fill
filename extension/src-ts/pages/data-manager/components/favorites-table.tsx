@@ -1,11 +1,9 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { getFieldLabel, type FavoriteEntry, type ProfileFieldKey } from "../page-model";
 import { getCustomFavoriteName, getFavoriteTitle, moveId, shiftId } from "../lib/display";
+import { Icon, IconButton, MoreMenu } from "../ui";
 import { FieldCell } from "./field-cell";
 import { Highlight } from "./highlight";
-import { Icon } from "./icon";
-import { IconButton } from "./icon-button";
-import { MoreMenu } from "./menu";
 
 export function FavoritesTable(props: {
   entries: FavoriteEntry[];

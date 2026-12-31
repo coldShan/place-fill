@@ -628,7 +628,7 @@ function favoriteRecord(id) {
   return { id, name: "常用" + id, note: "", createdAt: "100", updatedAt: "100", profile: createEmptyProfile() };
 }
 
-function pageInfo(url, title) {
+function pageInfo(url) {
   const parsed = new URL(url);
   const query = {};
   parsed.searchParams.forEach(function (value, key) { query[key] = value; });
@@ -638,10 +638,7 @@ function pageInfo(url, title) {
     hostname: parsed.hostname,
     port: parsed.port,
     query,
-    lastPath: segments.length ? segments[segments.length - 1] : "",
-    title,
-    origin: parsed.origin,
-    pathname: parsed.pathname
+    lastPath: segments.length ? segments[segments.length - 1] : ""
   };
 }
 
@@ -778,15 +775,17 @@ function createScopeHarness(options = {}) {
   return harness;
 }
 
-function seedSystem(id, name, titles, environments) {
+function seedSystem(id, name, environments) {
   return {
-    id, name, titles,
+    id, name,
     environments: environments.map(function (item, index) {
-      return Object.assign({ id: id + "-env" + index, hostname: "localhost", port: "", query: {}, lastPath: "", autoAdded: false, createdAt: 1 }, item);
+      return Object.assign({ id: id + "-env" + index, hostname: "localhost", port: "", query: {}, lastPath: "", createdAt: 1 }, item);
     }),
-    anomalies: [], createdAt: 1, updatedAt: 1
+    createdAt: 1, updatedAt: 1
   };
 }
+
+const DATA_MANAGER_SENDER = { url: "chrome-extension://testing/data-manager.html?view=systems", tab: { id: 50 } };
 
 test("background imports system-scope-api before the site feature toggle", () => {
   const harness = createScopeHarness();
@@ -798,7 +797,7 @@ test("background imports system-scope-api before the site feature toggle", () =>
 
 test("resolve-page-scope only accepts the top frame", async () => {
   const harness = createScopeHarness();
-  const info = pageInfo("https://example.com/app", "App");
+  const info = pageInfo("https://example.com/app");
   const rejected = await harness.send({ type: "resolve-page-scope", info, marker: null }, { tab: { id: 1 }, frameId: 3 });
   assert.equal(rejected, null);
   assert.equal(await harness.send({ type: "get-tab-scope" }, { tab: { id: 1 }, frameId: 3 }), null);
@@ -806,27 +805,24 @@ test("resolve-page-scope only accepts the top frame", async () => {
   assert.equal(accepted.scope, "host:example.com");
 });
 
-test("tabs on the same localhost port keep their own system scope", async () => {
+test("tabs on one host resolve to the system of their own port", async () => {
   const harness = createScopeHarness({
     local: {
       [SYSTEMS_KEY]: [
-        seedSystem("sys-a", "系统A", ["系统A"], [{ port: "5173" }]),
-        seedSystem("sys-b", "系统B", ["系统B"], [{ port: "5173" }])
+        seedSystem("sys-a", "系统A", [{ hostname: "192.168.1.10", port: "8080" }]),
+        seedSystem("sys-b", "系统B", [{ hostname: "192.168.1.10", port: "8081" }])
       ]
     }
   });
-  const url = "http://localhost:5173/index";
-  await harness.send({ type: "resolve-page-scope", info: pageInfo(url, "用户列表 - 系统A"), marker: null }, harness.topFrame(1));
-  await harness.send({ type: "resolve-page-scope", info: pageInfo(url, "用户列表 - 系统B"), marker: null }, harness.topFrame(2));
-  const frameOfTab1 = { tab: { id: 1 }, frameId: 5 };
-  const frameOfTab2 = { tab: { id: 2 }, frameId: 7 };
-  assert.equal((await harness.send({ type: "get-tab-scope" }, frameOfTab1)).scope, "system:sys-a");
-  assert.equal((await harness.send({ type: "get-tab-scope" }, frameOfTab2)).scope, "system:sys-b");
+  await harness.send({ type: "resolve-page-scope", info: pageInfo("http://192.168.1.10:8080/index"), marker: null }, harness.topFrame(1));
+  await harness.send({ type: "resolve-page-scope", info: pageInfo("http://192.168.1.10:8081/index"), marker: null }, harness.topFrame(2));
+  assert.equal((await harness.send({ type: "get-tab-scope" }, { tab: { id: 1 }, frameId: 5 })).scope, "system:sys-a");
+  assert.equal((await harness.send({ type: "get-tab-scope" }, { tab: { id: 2 }, frameId: 7 })).scope, "system:sys-b");
 });
 
 test("resolve-page-scope persists tab scopes in session storage and broadcasts to all frames", async () => {
   const harness = createScopeHarness();
-  const info = pageInfo("https://example.com/app", "App");
+  const info = pageInfo("https://example.com/app");
   const resolution = await harness.send({ type: "resolve-page-scope", info, marker: null }, harness.topFrame(4));
   assert.equal(harness.session["ctdp.tabScopes"]["4"].scope, "host:example.com");
   const broadcast = harness.sentMessages.filter(function (item) { return item.message.type === "page-scope-changed"; });
@@ -844,13 +840,13 @@ test("tab scopes survive a service worker restart through session storage", asyn
 
 test("tab scopes fall back to memory when chrome.storage.session is unavailable", async () => {
   const harness = createScopeHarness({ session: null });
-  await harness.send({ type: "resolve-page-scope", info: pageInfo("https://example.com/a", "A"), marker: null }, harness.topFrame(3));
+  await harness.send({ type: "resolve-page-scope", info: pageInfo("https://example.com/a"), marker: null }, harness.topFrame(3));
   assert.equal((await harness.send({ type: "get-tab-scope" }, { tab: { id: 3 }, frameId: 1 })).scope, "host:example.com");
 });
 
 test("tabs.onRemoved clears the stored tab scope", async () => {
   const harness = createScopeHarness();
-  await harness.send({ type: "resolve-page-scope", info: pageInfo("https://example.com/a", "A"), marker: null }, harness.topFrame(5));
+  await harness.send({ type: "resolve-page-scope", info: pageInfo("https://example.com/a"), marker: null }, harness.topFrame(5));
   assert.equal((await harness.send({ type: "get-tab-scope" }, { tab: { id: 5 }, frameId: 1 })).scope, "host:example.com");
   harness.removedListeners.forEach(function (listener) { listener(5); });
   await harness.settle();
@@ -864,44 +860,54 @@ test("get-tab-scope returns null for an unknown tab or a sender without a tab", 
   assert.equal(await harness.send({ type: "get-tab-scope" }, {}), null);
 });
 
-test("enabling the switch on a fallback scope creates and persists a system", async () => {
+test("the switch works on an unregistered page without creating a system", async () => {
   const harness = createScopeHarness();
-  const info = pageInfo("http://localhost:5173/index", "客户管理");
-  const before = await harness.send({ type: "resolve-page-scope", info, marker: null }, harness.topFrame(1));
-  assert.equal(before.scope, "host:localhost:5173");
-  const after = await harness.send(
-    { type: "set-site-feature-enabled", enabled: true, scope: before.scope, info, marker: null },
-    harness.topFrame(1)
-  );
-  assert.equal(after.scope.startsWith("system:"), true);
-  assert.equal(after.system.name, "客户管理");
-  assert.equal(harness.local[SYSTEMS_KEY].length, 1);
-  // The switch moves from the fallback scope onto the new system.
-  assert.equal(harness.local[SITE_KEY][after.scope], true);
-  assert.equal((await harness.send({ type: "get-tab-scope" }, { tab: { id: 1 }, frameId: 2 })).scope, after.scope);
+  const info = pageInfo("http://localhost:5173/index");
+  const scope = "host:localhost:5173";
+  for (const enabled of [true, false]) {
+    const result = await harness.send({ type: "set-site-feature-enabled", enabled, scope, info, marker: null }, harness.topFrame(1));
+    assert.equal(result.scope, scope);
+    assert.equal(result.system, null);
+    assert.equal(harness.local[SITE_KEY][scope], enabled);
+  }
+  assert.equal(harness.local[SYSTEMS_KEY], undefined);
 });
 
-test("disabling the switch keeps the system and resolves to the same scope", async () => {
-  const harness = createScopeHarness();
-  const info = pageInfo("http://localhost:5173/index", "客户管理");
-  const created = await harness.send(
-    { type: "set-site-feature-enabled", enabled: true, scope: "host:localhost:5173", info, marker: null },
-    harness.topFrame(1)
-  );
-  const disabled = await harness.send(
-    { type: "set-site-feature-enabled", enabled: false, scope: created.scope, info, marker: created.marker },
-    harness.topFrame(1)
-  );
-  assert.equal(disabled.scope, created.scope);
-  assert.equal(harness.local[SITE_KEY][created.scope], false);
-  assert.equal(harness.local[SYSTEMS_KEY].length, 1);
+test("registering the page's environment moves its data and makes open tabs resolve again", async () => {
+  const harness = createScopeHarness({
+    local: {
+      [SITE_KEY]: { "host:localhost:5173": true },
+      [FAVORITES_KEY]: { "host:localhost:5173": [favoriteRecord("r1")] }
+    }
+  });
+  await harness.settle();
+  const info = pageInfo("http://localhost:5173/index");
+  await harness.send({ type: "resolve-page-scope", info, marker: null }, harness.topFrame(1));
+  harness.sentMessages.length = 0;
+
+  const saved = await harness.send({ type: "save-system", system: seedSystem("crm", "客户管理", [{ port: "5173" }]) }, DATA_MANAGER_SENDER);
+  assert.deepEqual(saved, { ok: true });
+  await harness.settle();
+  const requests = harness.sentMessages.filter(function (item) { return item.message.type === "request-page-scope"; });
+  assert.deepEqual(requests.map(function (item) { return [item.tabId, plain(item.options)]; }), [[1, { frameId: 0 }]]);
+
+  const after = await harness.send({ type: "resolve-page-scope", info, marker: null }, harness.topFrame(1));
+  assert.equal(after.scope, "system:crm");
+  assert.equal(harness.local[SITE_KEY]["system:crm"], true);
+  assert.deepEqual(Object.keys(harness.local[FAVORITES_KEY]), ["system:crm"]);
+
+  harness.sentMessages.length = 0;
+  await harness.send({ type: "delete-system", id: "crm", targetScope: "host:localhost:5173" }, DATA_MANAGER_SENDER);
+  await harness.settle();
+  assert.equal(harness.sentMessages.some(function (item) { return item.message.type === "request-page-scope" && item.tabId === 1; }), true);
+  assert.equal(harness.local[SITE_KEY]["host:localhost:5173"], true);
 });
 
 test("select-system pins the tab to a chosen system and null restores auto recognition", async () => {
   const harness = createScopeHarness({
-    local: { [SYSTEMS_KEY]: [seedSystem("sys-a", "系统A", ["系统A"], [{ port: "5173" }])] }
+    local: { [SYSTEMS_KEY]: [seedSystem("sys-a", "系统A", [{ port: "5173" }])] }
   });
-  const info = pageInfo("http://localhost:5173/x", "其他页面");
+  const info = pageInfo("http://localhost:5174/x");
   const picked = await harness.send({ type: "select-system", systemId: "sys-a", info }, harness.topFrame(1));
   assert.equal(picked.scope, "system:sys-a");
   assert.deepEqual(picked.marker, { id: "sys-a", name: "系统A", manual: true });
@@ -911,30 +917,28 @@ test("select-system pins the tab to a chosen system and null restores auto recog
   }), true);
 
   const restored = await harness.send({ type: "select-system", systemId: null, info }, harness.topFrame(1));
-  assert.equal(restored.scope, "host:localhost:5173");
+  assert.equal(restored.scope, "host:localhost:5174");
   assert.equal(restored.marker, null);
-  assert.equal((await harness.send({ type: "get-tab-scope" }, { tab: { id: 1 }, frameId: 1 })).scope, "host:localhost:5173");
+  assert.equal((await harness.send({ type: "get-tab-scope" }, { tab: { id: 1 }, frameId: 1 })).scope, "host:localhost:5174");
 });
 
 test("list-systems returns id and name only", async () => {
   const harness = createScopeHarness({
-    local: { [SYSTEMS_KEY]: [seedSystem("sys-a", "系统A", ["系统A"], [{ port: "5173" }])] }
+    local: { [SYSTEMS_KEY]: [seedSystem("sys-a", "系统A", [{ port: "5173" }])] }
   });
   assert.deepEqual(await harness.send({ type: "list-systems" }), [{ id: "sys-a", name: "系统A" }]);
 });
 
 test("registry writes run through one serial queue", async () => {
   const harness = createScopeHarness();
-  const infoA = pageInfo("http://localhost:5001/", "甲系统");
-  const infoB = pageInfo("http://localhost:5002/", "乙系统");
-  await harness.send({ type: "set-site-feature-enabled", enabled: true, scope: "host:localhost:5001", info: infoA, marker: null }, harness.topFrame(1));
+  await harness.settle();
   const results = await Promise.all([
-    harness.send({ type: "set-site-feature-enabled", enabled: true, scope: "host:localhost:5002", info: infoB, marker: null }, harness.topFrame(2)),
-    harness.send({ type: "resolve-page-scope", info: infoA, marker: null }, harness.topFrame(1)),
-    harness.send({ type: "list-systems" })
+    harness.send({ type: "save-system", system: seedSystem("a", "甲系统", [{ port: "5001" }]) }, DATA_MANAGER_SENDER),
+    harness.send({ type: "save-system", system: seedSystem("b", "乙系统", [{ port: "5002" }]) }, DATA_MANAGER_SENDER),
+    harness.send({ type: "resolve-page-scope", info: pageInfo("http://localhost:5002/"), marker: null }, harness.topFrame(1))
   ]);
-  assert.equal(harness.local[SYSTEMS_KEY].length, 2);
-  assert.equal(results[1].scope.startsWith("system:"), true);
+  assert.deepEqual(harness.local[SYSTEMS_KEY].map(function (item) { return item.id; }), ["a", "b"]);
+  assert.equal(results[2].scope, "system:b");
 });
 
 test("open-data-manager-page passes the requested view and system id through", async () => {
@@ -957,7 +961,7 @@ test("migration runs at startup and when a legacy-shaped key changes without loo
   assert.equal(harness.localSets.length >= 1, true);
   const migrated = Object.keys(harness.local[FAVORITES_KEY]);
   assert.equal(migrated.includes("legacy.example.com"), false);
-  assert.equal(migrated.some(function (key) { return key.startsWith("host:"); }), true);
+  assert.deepEqual(migrated, ["legacy:legacy.example.com"]);
 
   // A later legacy-format write triggers the onChanged migration once; the migration's own
   // write fires onChanged again but finds nothing legacy and writes nothing more.
@@ -998,7 +1002,7 @@ test("context menu visibility follows the tab scope toggle", async () => {
   const harness = createScopeHarness({
     local: {
       [SITE_KEY]: { "system:sys-a": true, "host:example.com": false, "legacy:localhost": true },
-      [SYSTEMS_KEY]: [seedSystem("sys-a", "系统A", ["系统A"], [{ port: "5173" }])]
+      [SYSTEMS_KEY]: [seedSystem("sys-a", "系统A", [{ port: "5173" }])]
     },
     tabs: {
       1: { id: 1, url: "http://localhost:5173/x" },
@@ -1007,7 +1011,7 @@ test("context menu visibility follows the tab scope toggle", async () => {
     }
   });
   await harness.settle();
-  await harness.send({ type: "resolve-page-scope", info: pageInfo("http://localhost:5173/x", "系统A"), marker: null }, harness.topFrame(1));
+  await harness.send({ type: "resolve-page-scope", info: pageInfo("http://localhost:5173/x"), marker: null }, harness.topFrame(1));
   const shown = harness.listeners.contextMenusShown;
 
   function visibilityFor(tabId, frameUrl) {
@@ -1028,12 +1032,12 @@ test("context menu clicks are guarded by the tab scope toggle", async () => {
   const harness = createScopeHarness({
     local: {
       [SITE_KEY]: { "system:sys-a": true, "host:example.com": false },
-      [SYSTEMS_KEY]: [seedSystem("sys-a", "系统A", ["系统A"], [{ port: "5173" }])]
+      [SYSTEMS_KEY]: [seedSystem("sys-a", "系统A", [{ port: "5173" }])]
     },
     tabs: { 1: { id: 1, url: "http://localhost:5173/x" }, 2: { id: 2, url: "https://example.com/y" } }
   });
   await harness.settle();
-  await harness.send({ type: "resolve-page-scope", info: pageInfo("http://localhost:5173/x", "系统A"), marker: null }, harness.topFrame(1));
+  await harness.send({ type: "resolve-page-scope", info: pageInfo("http://localhost:5173/x"), marker: null }, harness.topFrame(1));
   harness.sentMessages.length = 0;
   const clicked = harness.listeners.contextMenusClicked;
   clicked({ menuItemId: "ctdp-manual-annotation:clear", frameUrl: "https://example.com/y", frameId: 0 }, harness.tabs[2]);
@@ -1047,12 +1051,12 @@ test("backup reminder visibility follows the tab scope toggle", async () => {
   const harness = createScopeHarness({
     local: {
       [SITE_KEY]: { "system:sys-a": true, "host:example.com": false },
-      [SYSTEMS_KEY]: [seedSystem("sys-a", "系统A", ["系统A"], [{ port: "5173" }])],
+      [SYSTEMS_KEY]: [seedSystem("sys-a", "系统A", [{ port: "5173" }])],
       [BACKUP_PENDING_KEY]: 123
     }
   });
   await harness.settle();
-  await harness.send({ type: "resolve-page-scope", info: pageInfo("http://localhost:5173/x", "系统A"), marker: null }, harness.topFrame(1));
+  await harness.send({ type: "resolve-page-scope", info: pageInfo("http://localhost:5173/x"), marker: null }, harness.topFrame(1));
   const enabledState = await harness.send(
     { type: "read-backup-reminder-state" },
     { tab: { id: 1, url: "http://localhost:5173/x" }, frameId: 0 }
@@ -1069,12 +1073,12 @@ test("a tab scope from a previous page is ignored after navigating to another ho
   const harness = createScopeHarness({
     local: {
       [SITE_KEY]: { "system:sys-a": true, "host:example.com": false },
-      [SYSTEMS_KEY]: [seedSystem("sys-a", "系统A", ["系统A"], [{ port: "5173" }])]
+      [SYSTEMS_KEY]: [seedSystem("sys-a", "系统A", [{ port: "5173" }])]
     },
     tabs: { 1: { id: 1, url: "https://example.com/y" } }
   });
   await harness.settle();
-  await harness.send({ type: "resolve-page-scope", info: pageInfo("http://localhost:5173/x", "系统A"), marker: null }, harness.topFrame(1));
+  await harness.send({ type: "resolve-page-scope", info: pageInfo("http://localhost:5173/x"), marker: null }, harness.topFrame(1));
   const sameSite = { tab: { id: 1, url: "http://localhost:5173/other" }, frameId: 2 };
   assert.equal((await harness.send({ type: "get-tab-scope" }, sameSite)).scope, "system:sys-a");
   const navigated = { tab: { id: 1, url: "https://example.com/y" }, frameId: 2 };
@@ -1088,7 +1092,7 @@ test("a tab scope from a previous page is ignored after navigating to another ho
 
 test("tabs.onUpdated loading drops the tab scope while complete keeps it", async () => {
   const harness = createScopeHarness();
-  await harness.send({ type: "resolve-page-scope", info: pageInfo("https://example.com/a", "A"), marker: null }, harness.topFrame(6));
+  await harness.send({ type: "resolve-page-scope", info: pageInfo("https://example.com/a"), marker: null }, harness.topFrame(6));
   const iframeSender = { tab: { id: 6 }, frameId: 3 };
   harness.listeners.tabsUpdated(6, { status: "complete" }, { id: 6, url: "https://example.com/a" });
   await harness.settle();
@@ -1119,11 +1123,11 @@ test("hostless frames use the tab URL for the context menu and click guard", asy
 
 test("set-site-feature-enabled and select-system reject iframe senders", async () => {
   const harness = createScopeHarness({
-    local: { [SYSTEMS_KEY]: [seedSystem("sys-a", "系统A", ["系统A"], [{ port: "5173" }])] }
+    local: { [SYSTEMS_KEY]: [seedSystem("sys-a", "系统A", [{ port: "5173" }])] }
   });
   await harness.settle();
   harness.localSets.length = 0;
-  const info = pageInfo("http://localhost:5173/x", "客户管理");
+  const info = pageInfo("http://localhost:5173/x");
   const iframe = { tab: { id: 1 }, frameId: 2 };
   assert.equal(
     await harness.send({ type: "set-site-feature-enabled", enabled: true, scope: "host:localhost:5173", info, marker: null }, iframe),
@@ -1137,7 +1141,7 @@ test("set-site-feature-enabled and select-system reject iframe senders", async (
 test("tabs.onUpdated complete asks the top frame to re-resolve only when the tab has no fresh scope", async () => {
   const harness = createScopeHarness();
   const url = "https://example.com/a";
-  await harness.send({ type: "resolve-page-scope", info: pageInfo(url, "A"), marker: null }, harness.topFrame(6));
+  await harness.send({ type: "resolve-page-scope", info: pageInfo(url), marker: null }, harness.topFrame(6));
   harness.sentMessages.length = 0;
 
   harness.listeners.tabsUpdated(6, { status: "complete" }, { id: 6, url });
@@ -1154,11 +1158,9 @@ test("tabs.onUpdated complete asks the top frame to re-resolve only when the tab
   assert.deepEqual(plain(requests[0].options), { frameId: 0 });
 });
 
-const DATA_MANAGER_SENDER = { url: "chrome-extension://testing/data-manager.html?view=systems", tab: { id: 50 } };
-
 test("save-system runs in the registry queue, adopts new environments and reports conflicts", async () => {
-  const crm = seedSystem("crm", "CRM", ["CRM"], [{ hostname: "prod.crm.com" }]);
-  const oa = seedSystem("oa", "OA", ["OA"], [{ hostname: "oa.com" }]);
+  const crm = seedSystem("crm", "CRM", [{ hostname: "prod.crm.com" }]);
+  const oa = seedSystem("oa", "OA", [{ hostname: "oa.com" }]);
   const harness = createScopeHarness({
     local: {
       [SYSTEMS_KEY]: [crm, oa],
@@ -1168,41 +1170,35 @@ test("save-system runs in the registry queue, adopts new environments and report
   await harness.settle();
 
   const edited = Object.assign({}, crm, {
-    environments: crm.environments.concat([{ id: "e2", hostname: "staging.crm.com", port: "", query: {}, lastPath: "", autoAdded: false, createdAt: 2 }])
+    environments: crm.environments.concat([{ id: "e2", hostname: "staging.crm.com", port: "", query: {}, lastPath: "", createdAt: 2 }])
   });
   const [saved] = await Promise.all([
     harness.send({ type: "save-system", system: edited }, DATA_MANAGER_SENDER),
-    harness.send({ type: "resolve-page-scope", info: pageInfo("https://oa.com/x", "CRM 首页"), marker: null }, harness.topFrame(1))
+    harness.send({ type: "resolve-page-scope", info: pageInfo("https://oa.com/x"), marker: null }, harness.topFrame(1))
   ]);
   assert.deepEqual(saved, { ok: true });
   const systems = harness.local[SYSTEMS_KEY];
   assert.equal(systems.find(function (item) { return item.id === "crm"; }).environments.length, 2);
-  // The concurrent resolution's anomaly write was not lost to the save.
-  assert.equal(systems.find(function (item) { return item.id === "oa"; }).anomalies.length, 1);
   assert.deepEqual(Object.keys(harness.local[FAVORITES_KEY]), ["system:crm"]);
 
   const conflict = await harness.send(
-    { type: "save-system", system: seedSystem("x", "X", [], [{ hostname: "oa.com" }]) },
+    { type: "save-system", system: seedSystem("x", "X", [{ hostname: "oa.com" }]) },
     DATA_MANAGER_SENDER
   );
-  assert.deepEqual(conflict, { ok: false, message: "oa.com 已属于系统「OA」" });
+  assert.deepEqual(conflict, { ok: false, message: "oa.com 已属于系统「OA」，请用端口、末端 path 或标识参数区分" });
   assert.deepEqual(await harness.send({ type: "save-system", system: { name: "无 ID" } }, DATA_MANAGER_SENDER), {
     ok: false,
     message: "系统数据无效"
   });
 });
 
-test("delete-system and dismiss-anomalies run through background messages", async () => {
-  const crm = seedSystem("crm", "CRM", ["CRM"], [{ hostname: "prod.crm.com" }]);
-  crm.anomalies = [{ titleSystemId: "oa", url: "https://prod.crm.com/x", at: 1 }];
-  const oa = seedSystem("oa", "OA", ["OA"], [{ hostname: "oa.com" }]);
+test("delete-system runs through a background message", async () => {
+  const crm = seedSystem("crm", "CRM", [{ hostname: "prod.crm.com" }]);
+  const oa = seedSystem("oa", "OA", [{ hostname: "oa.com" }]);
   const harness = createScopeHarness({
     local: { [SYSTEMS_KEY]: [crm, oa], [FAVORITES_KEY]: { "system:oa": [favoriteRecord("o1")] } }
   });
   await harness.settle();
-
-  assert.deepEqual(await harness.send({ type: "dismiss-anomalies", systemId: "crm" }, DATA_MANAGER_SENDER), { ok: true });
-  assert.deepEqual(harness.local[SYSTEMS_KEY][0].anomalies, []);
 
   assert.deepEqual(
     await harness.send({ type: "delete-system", id: "oa", targetScope: "host:oa.com" }, DATA_MANAGER_SENDER),
@@ -1220,14 +1216,13 @@ test("delete-system and dismiss-anomalies run through background messages", asyn
 
 test("system registry messages from content scripts are rejected", async () => {
   const harness = createScopeHarness({
-    local: { [SYSTEMS_KEY]: [seedSystem("crm", "CRM", ["CRM"], [{ hostname: "prod.crm.com" }])] }
+    local: { [SYSTEMS_KEY]: [seedSystem("crm", "CRM", [{ hostname: "prod.crm.com" }])] }
   });
   await harness.settle();
   harness.localSets.length = 0;
   const contentScript = { url: "https://prod.crm.com/x", tab: { id: 1 }, frameId: 0 };
   assert.equal(await harness.send({ type: "delete-system", id: "crm", targetScope: "host:prod.crm.com" }, contentScript), null);
-  assert.equal(await harness.send({ type: "dismiss-anomalies", systemId: "crm" }, contentScript), null);
-  assert.equal(await harness.send({ type: "save-system", system: seedSystem("n", "N", [], [{ hostname: "n.com" }]) }, contentScript), null);
+  assert.equal(await harness.send({ type: "save-system", system: seedSystem("n", "N", [{ hostname: "n.com" }]) }, contentScript), null);
   assert.deepEqual(harness.localSets, []);
 });
 
@@ -1248,10 +1243,114 @@ test("storage changes queue the migration only for legacy-shaped values", async 
   change(FAVORITES_KEY, { "system:a": [favoriteRecord("r1")] });
   change(SITE_KEY, { "host:localhost:5173": true });
   change("ctdp.smartFillOverrides.v1", { "system:a::top::fp": "mobile" });
+  change(SYSTEMS_KEY, [seedSystem("a", "A", [{}])]);
   await harness.settle();
   assert.equal(calls, 0);
 
   change(FAVORITES_KEY, { "legacy.example.com": [favoriteRecord("r2")] });
   await harness.settle();
   assert.equal(calls, 1);
+
+  // For example a restored backup written while systems were still recognized by title.
+  change(SYSTEMS_KEY, [Object.assign(seedSystem("a", "A", [{}]), { titles: ["A"] })]);
+  await harness.settle();
+  assert.equal(calls, 2);
+});
+
+test("background only opens update links inside the place-fill repository", () => {
+  let onMessageListener = null;
+  const createdUrls = [];
+  const chrome = {
+    action: { onClicked: createEvent() },
+    contextMenus: { create() {}, onClicked: createEvent(), removeAll(callback) { if (callback) callback(); }, update(_id, _props, callback) { if (callback) callback(); } },
+    runtime: {
+      getManifest() { return { version: "0.9.9" }; },
+      lastError: null,
+      onInstalled: createEvent(),
+      onMessage: { addListener(listener) { onMessageListener = listener; } },
+      onStartup: createEvent()
+    },
+    storage: { local: { get(_keys, callback) { callback({}); } }, onChanged: createEvent() },
+    tabs: {
+      create(props) { createdUrls.push(props.url); },
+      get(_tabId, callback) { callback({ id: 1, url: "https://example.com/" }); },
+      onActivated: createEvent(),
+      onUpdated: createEvent(),
+      query(_queryInfo, callback) { callback([]); },
+      sendMessage() {}
+    }
+  };
+  const sandbox = {
+    URL,
+    chrome,
+    console,
+    fetch() { throw new Error("not used"); }
+  };
+  sandbox.globalThis = sandbox;
+  sandbox.importScripts = function (...paths) {
+    if (paths.includes("src/extension-update.js")) {
+      vm.runInContext(readFileSync(join(extensionRoot, "src/extension-update.js"), "utf8"), sandbox);
+    }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(script, sandbox);
+
+  const responses = [];
+  const send = (message) => onMessageListener(message, {}, (response) => responses.push(response));
+  send({ type: "download-extension-update", url: "https://github.com/coldShan/place-fill/releases/download/v1.0.0/place-fill-v1.0.0.zip" });
+  send({ type: "download-extension-update", url: "https://evil.example/place-fill.zip" });
+  send({ type: "download-extension-update", url: "https://github.com/coldShan/place-fill-fake/releases" });
+  send({ type: "download-extension-update", url: "javascript:alert(1)" });
+  send({ type: "open-extension-release-page", url: "https://evil.example/" });
+  send({ type: "open-extension-release-page", url: "https://github.com/coldShan/place-fill/releases/tag/v1.0.0" });
+
+  assert.deepEqual(createdUrls, [
+    "https://github.com/coldShan/place-fill/releases/download/v1.0.0/place-fill-v1.0.0.zip",
+    "https://github.com/coldShan/place-fill/releases",
+    "https://github.com/coldShan/place-fill/releases/tag/v1.0.0"
+  ]);
+  assert.deepEqual(responses.map((response) => response.ok), [true, false, false, false, true, true]);
+});
+
+test("background answers update checks even when the request fails", async () => {
+  let onMessageListener = null;
+  const chrome = {
+    action: { onClicked: createEvent() },
+    contextMenus: { create() {}, onClicked: createEvent(), removeAll(callback) { if (callback) callback(); }, update(_id, _props, callback) { if (callback) callback(); } },
+    runtime: {
+      getManifest() { return { version: "0.9.9" }; },
+      lastError: null,
+      onInstalled: createEvent(),
+      onMessage: { addListener(listener) { onMessageListener = listener; } },
+      onStartup: createEvent()
+    },
+    storage: { local: { get(_keys, callback) { callback({}); } }, onChanged: createEvent() },
+    tabs: { get() {}, onActivated: createEvent(), onUpdated: createEvent(), query(_info, callback) { callback([]); }, sendMessage() {} }
+  };
+  const fetchThis = [];
+  const sandbox = {
+    URL,
+    chrome,
+    console,
+    fetch() {
+      fetchThis.push(this);
+      return Promise.reject(new Error("offline"));
+    }
+  };
+  sandbox.globalThis = sandbox;
+  sandbox.importScripts = function (...paths) {
+    if (paths.includes("src/extension-update.js")) {
+      vm.runInContext(readFileSync(join(extensionRoot, "src/extension-update.js"), "utf8"), sandbox);
+    }
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(script, sandbox);
+
+  const response = await new Promise((resolve) => {
+    assert.equal(onMessageListener({ type: "check-extension-update" }, {}, resolve), true);
+  });
+  assert.equal(response.error, "offline");
+  assert.equal(response.currentVersion, "0.9.9");
+  assert.equal(response.hasUpdate, false);
+  assert.equal(fetchThis.length, 1);
 });

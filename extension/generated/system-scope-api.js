@@ -151,7 +151,7 @@ var ChromeTestDataSystemScopeBundle = (function() {
   async function writeFavoriteProfilesMap(nextMap, env) {
     await writeStorageValue$1(getStorageArea$1(env), FAVORITE_PROFILES_STORAGE_KEY, nextMap);
   }
-  async function moveScopeRecords(fromScope, toScope, env) {
+  async function moveScopeRecords(fromScope, toScope, env, keepSource = false) {
     const from = normalizeScopeKey(fromScope);
     const to = normalizeScopeKey(toScope);
     if (!from || !to || from === to) return;
@@ -170,7 +170,7 @@ var ChromeTestDataSystemScopeBundle = (function() {
         usedIds.add(entry.id);
       });
       favoritesMap[to] = merged;
-      delete favoritesMap[from];
+      if (!keepSource) delete favoritesMap[from];
       await writeFavoriteProfilesMap(favoritesMap, env);
     }
     const generatedMap = await readGeneratedProfilesMap(env);
@@ -184,11 +184,10 @@ var ChromeTestDataSystemScopeBundle = (function() {
       generatedMap[to] = merged.sort(function(left, right) {
         return Number(right.createdAt) - Number(left.createdAt);
       }).slice(0, MAX_GENERATED_RECORDS);
-      delete generatedMap[from];
+      if (!keepSource) delete generatedMap[from];
       await writeGeneratedProfilesMap(generatedMap, env);
     }
   }
-  const GENERIC_TITLES = ["vite app", "react app", "vue app", "document", "untitled"];
   const FILE_SCOPE = "file:local";
   const SCOPE_PREFIXES = ["system:", "host:", "legacy:", "file:"];
   const IPV4_PATTERN = /^\d{1,3}(?:\.\d{1,3}){3}$/;
@@ -218,15 +217,22 @@ var ChromeTestDataSystemScopeBundle = (function() {
     return "v6-" + bare.replace(/:/g, "-");
   }
   function getFallbackScope(info) {
-    const kind = classifyHost(info.hostname);
-    if (kind === "none") {
+    if (classifyHost(info.hostname) === "none") {
       return FILE_SCOPE;
     }
-    const encoded = encodeHostname(info.hostname);
-    if (kind === "local" && info.port) {
-      return "host:" + encoded + ":" + info.port;
+    return "host:" + encodeHostname(info.hostname) + (info.port ? ":" + info.port : "");
+  }
+  function parseHostScope(scope) {
+    const parsed = parseScopeKey(scope);
+    if (!parsed || parsed.kind !== "host" || !parsed.value) {
+      return null;
     }
-    return "host:" + encoded;
+    const colon = parsed.value.indexOf(":");
+    const encoded = colon === -1 ? parsed.value : parsed.value.slice(0, colon);
+    return {
+      hostname: encoded.startsWith("v6-") ? "[" + encoded.slice(3).replace(/-/g, ":") + "]" : encoded,
+      port: colon === -1 ? "" : parsed.value.slice(colon + 1)
+    };
   }
   function buildSystemScope(id) {
     return "system:" + id;
@@ -245,40 +251,7 @@ var ChromeTestDataSystemScopeBundle = (function() {
     const text2 = String(scope || "");
     return text2 !== "" && parseScopeKey(text2) === null;
   }
-  function isGenericTitle(title) {
-    const normalized = String(title || "").trim().toLowerCase();
-    return normalized === "" || GENERIC_TITLES.indexOf(normalized) !== -1;
-  }
-  const TITLE_SEPARATOR_PATTERN = /\s+-\s+|\s*[|_—–]\s*/;
-  function stableTitleSegment(title) {
-    const segments = String(title || "").split(TITLE_SEPARATOR_PATTERN);
-    for (let index = segments.length - 1; index >= 0; index -= 1) {
-      const segment = String(segments[index] || "").trim();
-      if (!isGenericTitle(segment)) return segment;
-    }
-    return "";
-  }
-  function usableKeywords(system) {
-    return (system.titles || []).map(function(item) {
-      return String(item || "").trim();
-    }).filter(function(item) {
-      return !isGenericTitle(item);
-    });
-  }
-  function titleMatchesSystem(system, title) {
-    if (isGenericTitle(title)) {
-      return "";
-    }
-    const normalizedTitle = String(title).trim().toLowerCase();
-    let best = "";
-    for (const keyword of usableKeywords(system)) {
-      if (normalizedTitle.indexOf(keyword.toLowerCase()) !== -1 && keyword.length > best.length) {
-        best = keyword;
-      }
-    }
-    return best;
-  }
-  function readPageInfo(loc, title) {
+  function readPageInfo(loc) {
     const query = {};
     new URLSearchParams(loc.search || "").forEach(function(value, key) {
       query[key] = value;
@@ -289,10 +262,7 @@ var ChromeTestDataSystemScopeBundle = (function() {
       hostname: normalizeHostname(loc.hostname),
       port: loc.port || "",
       query,
-      lastPath: segments.length ? segments[segments.length - 1] : "",
-      title: String(title || ""),
-      origin: loc.origin,
-      pathname: loc.pathname
+      lastPath: segments.length ? segments[segments.length - 1] : ""
     };
   }
   function normalizeSessionMarker(raw) {
@@ -310,11 +280,16 @@ var ChromeTestDataSystemScopeBundle = (function() {
       manual: record.manual === true
     };
   }
-  function environmentMatches(environment, info) {
+  const DEFAULT_PORTS = { "http:": "80", "https:": "443" };
+  function isSameHostAndPort(environment, info) {
     if (encodeHostname(environment.hostname) !== encodeHostname(info.hostname)) {
       return false;
     }
-    if ((environment.port || "") !== (info.port || "")) {
+    const port = environment.port || "";
+    return port === (info.port || "") || !info.port && port === DEFAULT_PORTS[info.protocol];
+  }
+  function environmentMatches(environment, info) {
+    if (!isSameHostAndPort(environment, info)) {
       return false;
     }
     const required = environment.query || {};
@@ -325,115 +300,79 @@ var ChromeTestDataSystemScopeBundle = (function() {
     }
     return !environment.lastPath || environment.lastPath === info.lastPath;
   }
+  function environmentCanContinue(environment, info) {
+    const required = environment.query || {};
+    return isSameHostAndPort(environment, info) && Object.keys(required).every(function(key) {
+      return info.query[key] === void 0 || info.query[key] === required[key];
+    });
+  }
   function environmentConditionCount(environment) {
-    return 1 + Object.keys(environment.query || {}).length + (environment.lastPath ? 1 : 0);
+    return Object.keys(environment.query || {}).length + (environment.lastPath ? 1 : 0);
   }
-  function findBestTitleMatch(systems, title) {
-    let best = null;
-    let bestLength = 0;
+  function findBestEnvironmentMatches(systems, info) {
+    let best = [];
+    let conditions = -1;
     for (const candidate of systems) {
-      const keyword = titleMatchesSystem(candidate, title);
-      if (keyword.length > bestLength) {
-        best = candidate;
-        bestLength = keyword.length;
-      }
-    }
-    return best;
-  }
-  function findLocalEnvironmentMatch(systems, info) {
-    let best = null;
-    let bestScore = -1;
-    let bestKeywordLength = -1;
-    for (const candidate of systems) {
-      const keyword = titleMatchesSystem(candidate, info.title);
-      const hasKeywords = usableKeywords(candidate).length > 0;
-      if (hasKeywords && !keyword) {
-        continue;
-      }
       for (const environment of candidate.environments) {
         if (!environmentMatches(environment, info)) {
           continue;
         }
-        if (!hasKeywords && environmentConditionCount(environment) === 1 && !isGenericTitle(info.title)) {
-          continue;
-        }
-        const score = environmentConditionCount(environment) + (keyword ? 1 : 0);
-        if (score > bestScore || score === bestScore && keyword.length > bestKeywordLength) {
-          best = candidate;
-          bestScore = score;
-          bestKeywordLength = keyword.length;
+        const count = environmentConditionCount(environment);
+        if (count > conditions) {
+          best = [candidate];
+          conditions = count;
+        } else if (count === conditions && best.indexOf(candidate) === -1) {
+          best.push(candidate);
         }
       }
     }
-    return best;
+    return { systems: best, conditions };
   }
   function decideScope(input) {
-    const { systems, info, marker, fallbackEnabled } = input;
-    const hostKind = classifyHost(info.hostname);
-    if (hostKind === "none") {
-      return { action: "fallback" };
+    const { systems, info, marker } = input;
+    if (classifyHost(info.hostname) === "none") {
+      return { action: "fallback", candidateIds: [] };
     }
-    const isLocal = hostKind === "local";
-    if (marker) {
-      const markerSystem = systems.find(function(item) {
-        return item.id === marker.id;
-      });
-      if (markerSystem) {
-        return { action: "use", systemId: markerSystem.id, anomaly: null };
-      }
+    const markerSystem = marker ? systems.find(function(item) {
+      return item.id === marker.id;
+    }) : void 0;
+    if (marker && markerSystem && marker.manual) {
+      return { action: "use", systemId: markerSystem.id };
     }
-    if (!isLocal) {
-      const encodedHost = encodeHostname(info.hostname);
-      const hostSystem = systems.find(function(item) {
-        return item.environments.some(function(environment) {
-          return encodeHostname(environment.hostname) === encodedHost;
-        });
-      });
-      const titleSystem2 = findBestTitleMatch(systems, info.title);
-      if (hostSystem) {
-        const anomaly = titleSystem2 && titleSystem2.id !== hostSystem.id && !titleMatchesSystem(hostSystem, info.title) ? { hostSystemId: hostSystem.id, titleSystemId: titleSystem2.id } : null;
-        return { action: "use", systemId: hostSystem.id, anomaly };
-      }
-      if (titleSystem2) {
-        return fallbackEnabled ? { action: "auto-add", systemId: titleSystem2.id } : { action: "fallback" };
-      }
-      return fallbackEnabled ? { action: "create" } : { action: "fallback" };
+    const match = findBestEnvironmentMatches(systems, info);
+    if (markerSystem && markerSystem.environments.some(function(environment) {
+      return environmentCanContinue(environment, info);
+    }) && (match.conditions < 1 || match.systems.length !== 1)) {
+      return { action: "use", systemId: markerSystem.id };
     }
-    const matched = findLocalEnvironmentMatch(systems, info);
-    if (matched) {
-      return { action: "use", systemId: matched.id, anomaly: null };
+    if (match.systems.length === 1) {
+      return { action: "use", systemId: match.systems[0].id };
     }
-    const titleSystem = findBestTitleMatch(systems, info.title);
-    if (titleSystem) {
-      return fallbackEnabled ? { action: "auto-add", systemId: titleSystem.id } : { action: "fallback" };
-    }
-    if (!String(info.title || "").trim()) {
-      return { action: "fallback" };
-    }
-    return fallbackEnabled ? { action: "create" } : { action: "fallback" };
+    return {
+      action: "fallback",
+      candidateIds: match.systems.map(function(item) {
+        return item.id;
+      })
+    };
   }
   const systemScope = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.defineProperty({
     __proto__: null,
     FILE_SCOPE,
-    GENERIC_TITLES,
     buildSystemScope,
     classifyHost,
     decideScope,
     encodeHostname,
     getFallbackScope,
-    isGenericTitle,
     isLegacyScopeKey,
     normalizeSessionMarker,
+    parseHostScope,
     parseScopeKey,
-    readPageInfo,
-    stableTitleSegment,
-    titleMatchesSystem
+    readPageInfo
   }, Symbol.toStringTag, { value: "Module" }));
   const SYSTEM_PROFILES_STORAGE_KEY = "ctdp.systemProfiles.v1";
   const SITE_FEATURE_STORAGE_KEY = "ctdp.siteFeatureEnabled.v1";
-  const OVERRIDES_STORAGE_KEY$1 = "ctdp.smartFillOverrides.v1";
-  const AI_MAPPINGS_STORAGE_KEY$1 = "ctdp.aiFieldMappings.v1";
-  const MAX_TITLE_TEXT_LENGTH = 200;
+  const OVERRIDES_STORAGE_KEY = "ctdp.smartFillOverrides.v1";
+  const AI_MAPPINGS_STORAGE_KEY = "ctdp.aiFieldMappings.v1";
   function getStorageArea(env) {
     if (env && Object.prototype.hasOwnProperty.call(env, "storageArea")) return env.storageArea || null;
     try {
@@ -493,35 +432,19 @@ var ChromeTestDataSystemScopeBundle = (function() {
       port: text(record.port),
       query,
       lastPath: text(record.lastPath),
-      autoAdded: record.autoAdded === true,
       createdAt: Number(record.createdAt) || 0
     };
-  }
-  function normalizeAnomaly(raw) {
-    const record = asRecord(raw);
-    const titleSystemId = text(record.titleSystemId);
-    const url = text(record.url);
-    if (!titleSystemId || !url) return null;
-    return { titleSystemId, url, at: Number(record.at) || 0 };
   }
   function normalizeSystemProfile(raw) {
     const record = asRecord(raw);
     const id = text(record.id).trim();
     if (!id) return null;
-    const environments = (Array.isArray(record.environments) ? record.environments : []).map(normalizeEnvironment).filter(function(item) {
-      return item !== null;
-    });
-    const anomalies = (Array.isArray(record.anomalies) ? record.anomalies : []).map(normalizeAnomaly).filter(function(item) {
-      return item !== null;
-    });
     return {
       id,
       name: text(record.name),
-      titles: (Array.isArray(record.titles) ? record.titles : []).filter(function(item) {
-        return typeof item === "string";
+      environments: (Array.isArray(record.environments) ? record.environments : []).map(normalizeEnvironment).filter(function(item) {
+        return item !== null;
       }),
-      environments,
-      anomalies,
       createdAt: Number(record.createdAt) || 0,
       updatedAt: Number(record.updatedAt) || 0
     };
@@ -536,17 +459,25 @@ var ChromeTestDataSystemScopeBundle = (function() {
   async function writeSystems(systems, env) {
     await writeStorageValue(env, SYSTEM_PROFILES_STORAGE_KEY, systems);
   }
-  function validateSystems(systems) {
-    const owners = /* @__PURE__ */ new Map();
-    for (const item of systems) {
-      for (const environment of item.environments) {
-        if (classifyHost(environment.hostname) === "local" || classifyHost(environment.hostname) === "none") continue;
-        const encoded = encodeHostname(environment.hostname);
-        const owner = owners.get(encoded);
-        if (owner && owner.id !== item.id) {
-          return { ok: false, message: environment.hostname + " 已属于系统「" + owner.name + "」" };
-        }
-        if (!owner) owners.set(encoded, item);
+  function environmentKey(environment) {
+    const query = Object.keys(environment.query).sort().map(function(key) {
+      return [key, environment.query[key]];
+    });
+    return JSON.stringify([encodeHostname(environment.hostname), environment.port, environment.lastPath, query]);
+  }
+  function validateSystem(system, others) {
+    if (!system.name.trim()) return { ok: false, message: "请填写系统名称" };
+    for (const environment of system.environments) {
+      if (classifyHost(environment.hostname) === "local") continue;
+      const key = environmentKey(environment);
+      const owner = others.find(function(item) {
+        return item.environments.some(function(candidate) {
+          return environmentKey(candidate) === key;
+        });
+      });
+      if (owner) {
+        const host = environment.hostname + (environment.port ? ":" + environment.port : "");
+        return { ok: false, message: host + " 已属于系统「" + owner.name + "」，请用端口、末端 path 或标识参数区分" };
       }
     }
     return { ok: true };
@@ -563,7 +494,7 @@ var ChromeTestDataSystemScopeBundle = (function() {
     const others = systems.filter(function(item) {
       return item.id !== system.id;
     });
-    const verdict = validateSystems(others.concat([system]));
+    const verdict = validateSystem(system, others);
     if (!verdict.ok) return { ok: false, message: verdict.message };
     const next = { ...system, updatedAt: currentTime(env) };
     if (index === -1) systems.push(next);
@@ -581,7 +512,7 @@ var ChromeTestDataSystemScopeBundle = (function() {
   function recordHasOwn(record, key) {
     return Object.prototype.hasOwnProperty.call(record, key);
   }
-  async function moveKeyPrefix(storageKey, fromScope, toScope, env) {
+  async function moveKeyPrefix(storageKey, fromScope, toScope, env, keepSource) {
     const stored = asRecord(await readStorageValue(env, storageKey));
     const fromPrefix = fromScope + "::";
     const toPrefix = toScope + "::";
@@ -592,9 +523,9 @@ var ChromeTestDataSystemScopeBundle = (function() {
       if (key.startsWith(fromPrefix)) {
         moved[toPrefix + key.slice(fromPrefix.length)] = stored[key];
         changed = true;
-      } else {
-        next[key] = stored[key];
+        if (!keepSource) return;
       }
+      next[key] = stored[key];
     });
     if (!changed) return;
     Object.keys(moved).forEach(function(key) {
@@ -602,23 +533,26 @@ var ChromeTestDataSystemScopeBundle = (function() {
     });
     await writeStorageValue(env, storageKey, next);
   }
-  async function moveToggle(fromScope, toScope, env) {
+  async function moveToggle(fromScope, toScope, env, keepSource) {
     const stored = asRecord(await readStorageValue(env, SITE_FEATURE_STORAGE_KEY));
     if (!recordHasOwn(stored, fromScope)) return;
     const next = { ...stored };
     if (!recordHasOwn(next, toScope)) next[toScope] = stored[fromScope];
-    delete next[fromScope];
+    if (!keepSource) delete next[fromScope];
     await writeStorageValue(env, SITE_FEATURE_STORAGE_KEY, next);
   }
-  async function moveScopeData(fromScope, toScope, env) {
+  async function moveScopeData(fromScope, toScope, env, keepSource = false) {
     if (!fromScope || !toScope || fromScope === toScope) return;
-    await moveScopeRecords(fromScope, toScope, env);
-    await moveKeyPrefix(OVERRIDES_STORAGE_KEY$1, fromScope, toScope, env);
-    await moveKeyPrefix(AI_MAPPINGS_STORAGE_KEY$1, fromScope, toScope, env);
-    await moveToggle(fromScope, toScope, env);
+    await moveScopeRecords(fromScope, toScope, env, keepSource);
+    await moveKeyPrefix(OVERRIDES_STORAGE_KEY, fromScope, toScope, env, keepSource);
+    await moveKeyPrefix(AI_MAPPINGS_STORAGE_KEY, fromScope, toScope, env, keepSource);
+    await moveToggle(fromScope, toScope, env, keepSource);
   }
   async function deleteSystem(id, targetScope, env) {
-    await moveScopeData(buildSystemScope(id), targetScope, env);
+    const systemScope2 = buildSystemScope(id);
+    const enabled = await readScopeEnabled(systemScope2, env);
+    await moveScopeData(systemScope2, targetScope, env);
+    if (enabled) await writeScopeEnabled(targetScope, true, env);
     const systems = await readSystems(env);
     await writeSystems(
       systems.filter(function(item) {
@@ -627,23 +561,18 @@ var ChromeTestDataSystemScopeBundle = (function() {
       env
     );
   }
-  function isLocalFallbackScope(scope) {
-    return legacyKeyForFallbackScope(scope) !== "";
-  }
   function legacyKeyForFallbackScope(scope) {
-    const parsed = parseScopeKey(scope);
-    if (!parsed || parsed.kind !== "host") return "";
-    const value = parsed.value;
-    let hostname = value;
-    if (value.startsWith("v6-")) {
-      const lastDash = value.lastIndexOf(":");
-      const bare = (lastDash === -1 ? value : value.slice(0, lastDash)).slice(3).replace(/-/g, ":");
-      hostname = "[" + bare + "]";
-    } else {
-      const colon = value.indexOf(":");
-      if (colon !== -1) hostname = value.slice(0, colon);
-    }
-    return classifyHost(hostname) === "local" ? "legacy:" + hostname : "";
+    const host = parseHostScope(scope);
+    if (!host) return "";
+    return "legacy:" + (classifyHost(host.hostname) === "local" ? host.hostname : encodeHostname(host.hostname));
+  }
+  async function inheritLegacyHostData(fallbackScope, env) {
+    const host = parseHostScope(fallbackScope);
+    if (!host || classifyHost(host.hostname) === "local") return;
+    const legacyKey = legacyKeyForFallbackScope(fallbackScope);
+    const toggles = asRecord(await readStorageValue(env, SITE_FEATURE_STORAGE_KEY));
+    if (recordHasOwn(toggles, fallbackScope) || !recordHasOwn(toggles, legacyKey)) return;
+    await moveScopeData(legacyKey, fallbackScope, env, true);
   }
   async function readScopeEnabled(scope, env) {
     const stored = asRecord(await readStorageValue(env, SITE_FEATURE_STORAGE_KEY));
@@ -657,111 +586,50 @@ var ChromeTestDataSystemScopeBundle = (function() {
   }
   async function adoptFallbackScope(fallbackScope, systemId, env) {
     const systemScope2 = buildSystemScope(systemId);
+    await inheritLegacyHostData(fallbackScope, env);
     const enabled = await readScopeEnabled(fallbackScope, env);
     await moveScopeData(fallbackScope, systemScope2, env);
     const stored = asRecord(await readStorageValue(env, SITE_FEATURE_STORAGE_KEY));
     const next = { ...stored };
     if (!recordHasOwn(next, systemScope2)) next[systemScope2] = enabled;
-    if (isLocalFallbackScope(fallbackScope)) next[fallbackScope] = false;
+    next[fallbackScope] = false;
     await writeStorageValue(env, SITE_FEATURE_STORAGE_KEY, next);
-  }
-  function buildEnvironment(info, autoAdded, env) {
-    return {
-      id: generateId(env),
-      hostname: info.hostname,
-      port: info.port,
-      query: {},
-      lastPath: "",
-      autoAdded,
-      createdAt: currentTime(env)
-    };
-  }
-  function withMarker(system, input) {
-    return { id: system.id, name: system.name, manual: !!input && input.manual === true && input.id === system.id };
-  }
-  function resolved(system, fallbackScope, marker) {
-    return {
-      scope: buildSystemScope(system.id),
-      fallbackScope,
-      system: { id: system.id, name: system.name },
-      marker: withMarker(system, marker)
-    };
   }
   async function resolvePageScope(input, env) {
     const { info, marker } = input;
     const fallbackScope = getFallbackScope(info);
-    const fallbackEnabled = await readScopeEnabled(fallbackScope, env);
     const systems = await readSystems(env);
-    const decision = decideScope({ systems, info, marker, fallbackEnabled });
+    const decision = decideScope({ systems, info, marker });
     if (decision.action === "fallback") {
-      return { scope: fallbackScope, fallbackScope, system: null, marker: null };
-    }
-    if (decision.action === "use") {
-      const target = systems.find(function(item) {
-        return item.id === decision.systemId;
+      await inheritLegacyHostData(fallbackScope, env);
+      const candidates = systems.filter(function(item) {
+        return decision.candidateIds.indexOf(item.id) !== -1;
+      }).map(function(item) {
+        return { id: item.id, name: item.name };
       });
-      if (decision.anomaly) {
-        const hostSystem = systems.find(function(item) {
-          return item.id === decision.anomaly.hostSystemId;
-        });
-        if (hostSystem) {
-          const url = info.origin + info.pathname;
-          const titleSystemId = decision.anomaly.titleSystemId;
-          const exists = hostSystem.anomalies.some(function(item) {
-            return item.url === url && item.titleSystemId === titleSystemId;
-          });
-          if (!exists) {
-            hostSystem.anomalies = hostSystem.anomalies.concat([{ titleSystemId, url, at: currentTime(env) }]).slice(-20);
-            await writeSystems(systems, env);
-          }
-        }
-      }
-      return resolved(target, fallbackScope, marker);
+      return { scope: fallbackScope, fallbackScope, system: null, marker: null, candidates };
     }
-    if (decision.action === "auto-add") {
-      const target = systems.find(function(item) {
-        return item.id === decision.systemId;
-      });
-      target.environments = target.environments.concat([buildEnvironment(info, true, env)]);
-      target.updatedAt = currentTime(env);
-      await writeSystems(systems, env);
-      await adoptFallbackScope(fallbackScope, target.id, env);
-      return resolved(target, fallbackScope, marker);
-    }
-    const keyword = stableTitleSegment(info.title).slice(0, MAX_TITLE_TEXT_LENGTH);
-    const generic = isGenericTitle(keyword);
-    const now = currentTime(env);
-    const created = {
-      id: generateId(env),
-      name: generic ? fallbackScope.replace(/^host:/, "") : keyword,
-      titles: generic ? [] : [keyword],
-      environments: [buildEnvironment(info, false, env)],
-      anomalies: [],
-      createdAt: now,
-      updatedAt: now
-    };
-    await writeSystems(systems.concat([created]), env);
-    await adoptFallbackScope(fallbackScope, created.id, env);
-    return resolved(created, fallbackScope, marker);
-  }
-  async function dismissAnomalies(systemId, env) {
-    const systems = await readSystems(env);
     const target = systems.find(function(item) {
-      return item.id === systemId;
+      return item.id === decision.systemId;
     });
-    if (!target || !target.anomalies.length) return;
-    target.anomalies = [];
-    await writeSystems(systems, env);
+    return {
+      scope: buildSystemScope(target.id),
+      fallbackScope,
+      system: { id: target.id, name: target.name },
+      marker: { id: target.id, name: target.name, manual: !!marker && marker.manual && marker.id === target.id },
+      candidates: []
+    };
   }
   const systemRegistry = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.defineProperty({
     __proto__: null,
-    OVERRIDES_STORAGE_KEY: OVERRIDES_STORAGE_KEY$1,
+    AI_MAPPINGS_STORAGE_KEY,
+    OVERRIDES_STORAGE_KEY,
     SITE_FEATURE_STORAGE_KEY,
     SYSTEM_PROFILES_STORAGE_KEY,
     asRecord,
     deleteSystem,
-    dismissAnomalies,
     generateId,
+    legacyKeyForFallbackScope,
     moveScopeData,
     normalizeSystemProfile,
     readScopeEnabled,
@@ -770,17 +638,14 @@ var ChromeTestDataSystemScopeBundle = (function() {
     recordHasOwn,
     resolvePageScope,
     saveSystem,
-    validateSystems,
+    validateSystem,
     writeScopeEnabled,
     writeStorageValue,
     writeSystems
   }, Symbol.toStringTag, { value: "Module" }));
-  const OVERRIDES_STORAGE_KEY = "ctdp.smartFillOverrides.v1";
-  const AI_MAPPINGS_STORAGE_KEY = "ctdp.aiFieldMappings.v1";
   function hostnameToScope(rawHostname) {
-    const hostname = rawHostname.trim().toLowerCase();
-    if (classifyHost(hostname) === "local") return "legacy:" + hostname;
-    return getFallbackScope({ hostname, port: "" });
+    const fallbackScope = getFallbackScope({ hostname: rawHostname, port: "" });
+    return legacyKeyForFallbackScope(fallbackScope) || fallbackScope;
   }
   function migrateAnnotationKey(key) {
     if (parseScopeKey(key) !== null) return null;
@@ -875,7 +740,59 @@ var ChromeTestDataSystemScopeBundle = (function() {
     }
     return changed;
   }
+  function hasTitleFields(value) {
+    return Array.isArray(value) && value.some(function(item) {
+      const record = asRecord(item);
+      return recordHasOwn(record, "titles") || recordHasOwn(record, "anomalies") || Array.isArray(record.environments) && record.environments.some(function(environment) {
+        return recordHasOwn(asRecord(environment), "autoAdded");
+      });
+    });
+  }
+  async function collectPortlessHostScopes(env) {
+    const scopes = /* @__PURE__ */ new Set();
+    for (const storageKey of [FAVORITE_PROFILES_STORAGE_KEY, GENERATED_PROFILES_STORAGE_KEY, SITE_FEATURE_STORAGE_KEY]) {
+      Object.keys(asRecord(await readStorageValue(env, storageKey))).forEach(function(key) {
+        scopes.add(key);
+      });
+    }
+    for (const storageKey of [OVERRIDES_STORAGE_KEY, AI_MAPPINGS_STORAGE_KEY]) {
+      Object.keys(asRecord(await readStorageValue(env, storageKey))).forEach(function(key) {
+        scopes.add(key.split("::")[0]);
+      });
+    }
+    return Array.from(scopes).filter(function(scope) {
+      const host = parseHostScope(scope);
+      return !!host && !host.port && classifyHost(host.hostname) !== "local";
+    });
+  }
+  async function migrateTitleSystems(env) {
+    if (!hasTitleFields(await readStorageValue(env, SYSTEM_PROFILES_STORAGE_KEY))) return false;
+    for (const scope of await collectPortlessHostScopes(env)) {
+      await moveScopeData(scope, legacyKeyForFallbackScope(scope), env);
+    }
+    await writeSystems(await readSystems(env), env);
+    return true;
+  }
+  async function ensureLegacyToggles(env) {
+    const stored = asRecord(await readStorageValue(env, SITE_FEATURE_STORAGE_KEY));
+    const next = { ...stored };
+    function add(scope) {
+      const parsed = parseScopeKey(scope);
+      if (!parsed || parsed.kind !== "legacy" || classifyHost(parsed.value) === "local") return;
+      if (!recordHasOwn(next, scope)) next[scope] = false;
+    }
+    for (const storageKey of [FAVORITE_PROFILES_STORAGE_KEY, GENERATED_PROFILES_STORAGE_KEY]) {
+      Object.keys(asRecord(await readStorageValue(env, storageKey))).forEach(add);
+    }
+    for (const storageKey of [OVERRIDES_STORAGE_KEY, AI_MAPPINGS_STORAGE_KEY]) {
+      Object.keys(asRecord(await readStorageValue(env, storageKey))).forEach(function(key) {
+        add(key.split("::")[0]);
+      });
+    }
+    if (Object.keys(next).length !== Object.keys(stored).length) await writeStorageValue(env, SITE_FEATURE_STORAGE_KEY, next);
+  }
   function hasLegacyScopeData(storageKey, value) {
+    if (storageKey === SYSTEM_PROFILES_STORAGE_KEY) return hasTitleFields(value);
     const keys = Object.keys(asRecord(value));
     if (storageKey === FAVORITE_PROFILES_STORAGE_KEY || storageKey === GENERATED_PROFILES_STORAGE_KEY) {
       return keys.some(function(key) {
@@ -902,7 +819,10 @@ var ChromeTestDataSystemScopeBundle = (function() {
       },
       env
     );
-    return { changed: recordsChanged || togglesChanged || overridesChanged || mappingsChanged };
+    const systemsChanged = await migrateTitleSystems(env);
+    const changed = recordsChanged || togglesChanged || overridesChanged || mappingsChanged || systemsChanged;
+    if (changed) await ensureLegacyToggles(env);
+    return { changed };
   }
   const scopeMigration = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Object.defineProperty({
     __proto__: null,

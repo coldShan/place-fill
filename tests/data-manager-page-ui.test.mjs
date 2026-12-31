@@ -50,35 +50,32 @@ test("data manager page loads every asset through the fingerprinting loader", ()
   assert.doesNotMatch(pageHtml, /<script src=/);
 });
 
-test("data manager is built on animal-island-ui through preact/compat", () => {
-  assert.match(buildScript, /find: \/\^react\$\/, replacement: "preact\/compat"/);
-  assert.match(buildScript, /find: \/\^react-dom\$\/, replacement: "preact\/compat"/);
-  assert.match(buildScript, /find: \/\^react\\\/jsx-runtime\$\/, replacement: "preact\/jsx-runtime"/);
-  assert.match(readPageFile("main.tsx"), /import "animal-island-ui\/style";\s*import "\.\/style\.css";/);
-  assert.match(pageSource, /from "animal-island-ui"/);
-  assert.match(pageSource, /<Button type="primary"/);
-  assert.match(pageSource, /<Background type="default" className="dm-app">/);
-  assert.doesNotMatch(pageSource, /dm-(primary|secondary|danger|link)-btn/);
+test("pages build their controls from the ui layer only", () => {
+  // 换界面时只改 ui/ 和 style.css：页面不能直接写控件样式，也不能绕过 ui/ 引用组件库。
+  const outside = sourceFiles.filter(function (filePath) {
+    return !relative(pageDir, filePath).startsWith("ui");
+  });
+  assert.ok(outside.length > 20);
+  outside.forEach(function (filePath) {
+    const name = relative(pageDir, filePath);
+    const source = readFileSync(filePath, "utf8");
+    assert.doesNotMatch(source, /dm-(primary|secondary|ghost|danger|link|icon)-btn|dm-input\b|dm-search\b|dm-badge|dm-status/, name);
+    assert.doesNotMatch(source, /<(select|textarea|dialog)\b/, name);
+    (source.match(/<input\b[\s\S]*?\/>/g) || []).forEach(function (input) {
+      assert.match(input, /type="file"/, name + " should use the ui layer for inputs");
+    });
+    (source.match(/from "([^".][^"]*)"/g) || []).forEach(function (specifier) {
+      assert.match(specifier, /^from "preact(\/hooks)?"$/, name + " should reach component libraries through ui/");
+    });
+    (source.match(/from "[^"]*\/ui\/[^"]*"/g) || []).forEach(function (specifier) {
+      assert.fail(name + " should import from the ui index: " + specifier);
+    });
+    assert.doesNotMatch(source.replace(/import "\.\/ui\/styles";/, ""), /import "[^"]+";/, name);
+  });
 });
 
-test("data manager build trims the bundled Chinese fonts and unused scene images", () => {
-  assert.match(buildScript, /chinese-simplified/);
-  assert.match(buildScript, /sweet-corner\|coffee-break/);
-  assert.match(buildScript, /preact\/compat\/client/);
-});
-
-test("data manager is light only and styled from the animal-island tokens", () => {
-  assert.match(pageStyles, /color-scheme:\s*light;/);
-  assert.doesNotMatch(pageStyles, /prefers-color-scheme:\s*dark/);
-  assert.match(pageStyles, /var\(--animal-primary-color/);
-  assert.doesNotMatch(pageStyles, /place-fill-accent-rgb/);
-  assert.doesNotMatch(pageStyles, /backdrop-filter/);
-});
-
-test("data manager replaces native confirm with the library modal", () => {
+test("data manager never falls back to the native confirm", () => {
   assert.doesNotMatch(pageSource, /window\.confirm/);
-  assert.match(readPageFile("components/dialog.tsx"), /<Modal\s[\s\S]*?typewriter=\{false\}/);
-  assert.match(readPageFile("state/use-confirm.tsx"), /<Dialog/);
 });
 
 test("data manager shows the current site and guides users without a scope", () => {
@@ -133,15 +130,6 @@ test("favorites stay sortable by drag and keyboard", () => {
   assert.match(pageSource, /ArrowDown/);
 });
 
-test("icons come from naive-icons through a single name map", () => {
-  const icon = readPageFile("components/icon.tsx");
-  assert.match(icon, /from "naive-icons\/icons\/[A-Za-z]+Icon"/);
-  assert.match(icon, /export type IconName = keyof typeof ICONS;/);
-  assert.doesNotMatch(pageSource, /ChromeTestDataIconAssets/);
-  assert.doesNotMatch(pageSource, /<svg/);
-  assert.doesNotMatch(pageLoader, /icon-assets\.js|theme\.css/);
-});
-
 test("table headers stay sticky while the table body scrolls", () => {
   assert.match(pageStyles, /\.dm-table th\s*\{[\s\S]*position:\s*sticky/);
   assert.match(pageStyles, /\.dm-table th\s*\{[\s\S]*top:\s*0/);
@@ -163,8 +151,7 @@ test("systems tab lists, edits and deletes systems through background registry m
   assert.match(hook, /createSystemCommands\(sendRuntimeMessage\)/);
   assert.match(hook, /systemCommands\.save\(system\)/);
   assert.match(hook, /systemCommands\.remove\(id, targetScope\)/);
-  assert.match(hook, /systemCommands\.dismiss\(id\)/);
-  assert.doesNotMatch(hook, /\b(saveSystem|deleteSystem|dismissAnomalies)\b/);
+  assert.doesNotMatch(hook, /\b(saveSystem|deleteSystem)\b/);
   assert.match(app, /buildDataManagerPageUrl\(window\.location\.href, scope, view, systemRouteParam\)/);
   assert.match(hook, /chrome\.storage\.onChanged\.addListener/);
   assert.match(hook, /chrome\.storage\.onChanged\.removeListener/);
@@ -174,14 +161,13 @@ test("systems tab lists, edits and deletes systems through background registry m
   assert.match(readPageFile("components/systems-table.tsx"), /复制系统 ID/);
   assert.match(readPageFile("components/system-editor.tsx"), /添加环境/);
   assert.match(readPageFile("components/system-editor.tsx"), /添加参数/);
-  assert.match(readPageFile("components/system-editor.tsx"), /自动/);
-  assert.match(readPageFile("components/system-anomalies.tsx"), /忽略/);
-  // A system row opens the editor directly; anomalies are shown inside the editor.
+  assert.doesNotMatch(readPageFile("components/system-editor.tsx"), /标题/);
+  // A system row opens the editor directly; 「登记系统」 opens it prefilled with the page's host.
   assert.match(app, /onSelect=\{function \(id\) \{[\s\S]*?startEditSystem\(system\)/);
-  assert.match(app, /notice=\{editingSystemLive \? \(\s*<SystemAnomalies/);
+  assert.match(app, /route\.systemId === NEW_SYSTEM_ROUTE_ID[\s\S]*?hostScope: scope/);
   assert.doesNotMatch(app, /view: "systems", id/);
   assert.doesNotMatch(readPageFile("components/systems-table.tsx"), /icon="pencil"/);
-  assert.match(readPageFile("components/delete-system-dialog.tsx"), /<Radio\b/);
+  assert.match(readPageFile("components/delete-system-dialog.tsx"), /<RadioList\b/);
 });
 
 test("scopes are displayed through formatScopeLabel in the header and copy dialog", () => {

@@ -434,11 +434,17 @@ export async function copyFavoriteToScopes(
 }
 
 /**
- * Moves every favorite and history entry from `fromScope` into `toScope`, then removes `fromScope`.
+ * Moves every favorite and history entry from `fromScope` into `toScope`, then removes `fromScope`
+ * (unless `keepSource` asks for a copy).
  * Favorites are deduplicated by profile (target entries win); history is merged newest first
  * and truncated to MAX_GENERATED_RECORDS.
  */
-export async function moveScopeRecords(fromScope: string, toScope: string, env?: DataRecordsEnv): Promise<void> {
+export async function moveScopeRecords(
+  fromScope: string,
+  toScope: string,
+  env?: DataRecordsEnv,
+  keepSource = false
+): Promise<void> {
   const from = normalizeScopeKey(fromScope);
   const to = normalizeScopeKey(toScope);
   if (!from || !to || from === to) return;
@@ -459,7 +465,7 @@ export async function moveScopeRecords(fromScope: string, toScope: string, env?:
       usedIds.add(entry.id);
     });
     favoritesMap[to] = merged;
-    delete favoritesMap[from];
+    if (!keepSource) delete favoritesMap[from];
     await writeFavoriteProfilesMap(favoritesMap, env);
   }
 
@@ -476,7 +482,7 @@ export async function moveScopeRecords(fromScope: string, toScope: string, env?:
         return Number(right.createdAt) - Number(left.createdAt);
       })
       .slice(0, MAX_GENERATED_RECORDS);
-    delete generatedMap[from];
+    if (!keepSource) delete generatedMap[from];
     await writeGeneratedProfilesMap(generatedMap, env);
   }
 }

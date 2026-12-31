@@ -1,15 +1,8 @@
 import type { SystemProfile } from "../../../shared/system-scope";
-import { Tag, type TagColor } from "animal-island-ui";
-import { getSystemStatus, SYSTEM_STATUS_LABELS, type SystemStatus } from "../lib/systems";
+import { formatEnvironment, getSystemStatus, SYSTEM_STATUS_LABELS } from "../lib/systems";
 import type { SystemStats } from "../state/use-systems";
+import { IconButton, StatusTag } from "../ui";
 import { Highlight } from "./highlight";
-import { IconButton } from "./icon-button";
-
-const STATUS_COLORS: Record<SystemStatus, TagColor> = {
-  enabled: "app-green",
-  disabled: "default",
-  anomaly: "app-orange"
-};
 
 export function SystemsTable(props: {
   systems: SystemProfile[];
@@ -39,6 +32,7 @@ export function SystemsTable(props: {
         <tbody>
           {props.systems.map(function (system) {
             const status = getSystemStatus(system, props.enabledMap);
+            const environments = system.environments.map(formatEnvironment).join("、");
             const stats = props.stats[system.id] || { favorites: 0, history: 0, annotations: 0 };
             return (
               <tr
@@ -56,9 +50,9 @@ export function SystemsTable(props: {
                     <span class="dm-title-text">
                       <Highlight text={system.name || "未命名系统"} query={props.query} />
                     </span>
-                    {system.titles.length ? (
-                      <span class="dm-title-note" title={system.titles.join("、")}>
-                        <Highlight text={system.titles.join("、")} query={props.query} />
+                    {environments ? (
+                      <span class="dm-title-note" title={environments}>
+                        <Highlight text={environments} query={props.query} />
                       </span>
                     ) : null}
                   </div>
@@ -71,7 +65,7 @@ export function SystemsTable(props: {
                 </td>
                 <td class="dm-col-number">{system.environments.length}</td>
                 <td>
-                  <Tag size="small" variant="soft" color={STATUS_COLORS[status]} className="dm-status">{SYSTEM_STATUS_LABELS[status]}</Tag>
+                  <StatusTag tone={status === "enabled" ? "success" : "neutral"}>{SYSTEM_STATUS_LABELS[status]}</StatusTag>
                 </td>
                 <td class="dm-col-number">{stats.favorites}</td>
                 <td class="dm-col-number">{stats.history}</td>

@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Input } from "animal-island-ui";
 import {
   FIELD_KEYS,
   getFieldLabel,
@@ -13,8 +12,8 @@ import { DEFAULT_FAVORITE_NAME, getCustomFavoriteName, getFavoriteTitle } from "
 import { FIELD_GROUPS } from "../lib/field-groups";
 import { getFieldWarning } from "../lib/field-validation";
 import { generateFieldValue, generateRandomProfile, getGeneratorsApi } from "../lib/generators";
+import { Button, Icon, TextArea, TextInput } from "../ui";
 import { DrawerShell } from "./record-drawer";
-import { Icon } from "./icon";
 
 export type FavoriteDraft = { name: string; note: string; profile: ProfileFieldMap };
 
@@ -137,7 +136,7 @@ export function FavoriteEditor(props: {
           <span class="dm-drawer-foot-hint">{hasValue ? "⌘/Ctrl + S 保存" : "至少填写一个字段"}</span>
           <span class="dm-drawer-foot-spacer" />
           <Button onClick={props.onCancel}>取消</Button>
-          <Button type="primary" htmlType="submit" form={formId} disabled={!hasValue || saving}>保存</Button>
+          <Button variant="primary" type="submit" form={formId} disabled={!hasValue || saving}>保存</Button>
         </>
       }
     >
@@ -158,7 +157,7 @@ export function FavoriteEditor(props: {
             <Icon name="alert" />
             <span class="dm-banner-text">这组数据已在其他页面更新，保存将覆盖那次修改。</span>
             {props.onLoadLatest ? (
-              <Button type="link" size="small" onClick={props.onLoadLatest}>载入最新</Button>
+              <Button variant="link" onClick={props.onLoadLatest}>载入最新</Button>
             ) : null}
           </div>
         ) : null}
@@ -166,39 +165,40 @@ export function FavoriteEditor(props: {
           <div ref={bannerRef} class="dm-banner is-warning" role="alert">
             <Icon name="alert" />
             <span class="dm-banner-text">已存在相同数据「{getFavoriteTitle(duplicate)}」，未重复保存。</span>
-            <Button type="link" size="small" onClick={function () { props.onShowExisting(duplicate.id); }}>查看</Button>
+            <Button variant="link" onClick={function () { props.onShowExisting(duplicate.id); }}>查看</Button>
           </div>
         ) : null}
         <section class="dm-detail-group">
           <h3 class="dm-detail-group-title">基本信息</h3>
           <label class="dm-form-field">
             <span class="dm-form-label">名称</span>
-            <Input
-              className="dm-field-input"
-              shadow
-              type="text"
+            <TextInput
               maxLength={NAME_MAX_LENGTH}
               value={draft.name}
               placeholder="如：主账号；留空则显示姓名"
-              onChange={function (event) { updateDraft({ name: event.currentTarget.value }); }}
+              onChange={function (name) { updateDraft({ name }); }}
             />
           </label>
           <label class="dm-form-field">
             <span class="dm-form-label">备注</span>
-            <textarea
-              class="dm-input dm-textarea"
+            <TextArea
               rows={2}
               maxLength={NOTE_MAX_LENGTH}
               value={draft.note}
               placeholder="记录这组数据的用途"
-              onInput={function (event) { updateDraft({ note: event.currentTarget.value }); }}
+              onChange={function (note) { updateDraft({ note }); }}
             />
           </label>
         </section>
         <div class="dm-editor-tools">
           <span class="dm-detail-group-title">字段</span>
           {canGenerate ? (
-            <Button type="dashed" size="small" icon={<Icon name="random" />} onClick={function () { updateDraft({ profile: generateRandomProfile(generatorsApi) }); }}>
+            <Button
+              variant="ghost"
+              small
+              icon="random"
+              onClick={function () { updateDraft({ profile: generateRandomProfile(generatorsApi) }); }}
+            >
               整组随机生成
             </Button>
           ) : null}
@@ -214,27 +214,18 @@ export function FavoriteEditor(props: {
                 return (
                   <div class="dm-form-field" key={fieldKey}>
                     <label class="dm-form-label" for={"dm-field-" + fieldKey}>{getFieldLabel(fieldKey)}</label>
-                    <Input
-                      className="dm-field-input"
-                      shadow
+                    <TextInput
                       id={"dm-field-" + fieldKey}
-                      type="text"
-                      status={warning ? "warning" : undefined}
                       value={value}
                       placeholder={"填写" + getFieldLabel(fieldKey)}
-                      aria-describedby={warning ? warningId : undefined}
-                      onChange={function (event) { updateField(fieldKey, event.currentTarget.value); }}
-                      suffix={canGenerate ? (
-                        <button
-                          type="button"
-                          class="dm-input-addon"
-                          aria-label={"随机生成" + getFieldLabel(fieldKey)}
-                          title={"随机生成" + getFieldLabel(fieldKey)}
-                          onClick={function () { updateField(fieldKey, generateFieldValue(fieldKey, generatorsApi)); }}
-                        >
-                          <Icon name="random" />
-                        </button>
-                      ) : null}
+                      warning={!!warning}
+                      describedBy={warning ? warningId : undefined}
+                      onChange={function (next) { updateField(fieldKey, next); }}
+                      action={canGenerate ? {
+                        icon: "random",
+                        label: "随机生成" + getFieldLabel(fieldKey),
+                        onClick: function () { updateField(fieldKey, generateFieldValue(fieldKey, generatorsApi, draft.profile)); }
+                      } : undefined}
                     />
                     {warning ? (
                       <span id={warningId} class="dm-field-warning">

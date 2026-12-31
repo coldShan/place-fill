@@ -3,7 +3,7 @@
 
   // The only page sessionStorage key the extension writes (spec 4 / 8).
   const MARKER_STORAGE_KEY = "ctdp.system";
-  const DEFAULT_TITLE_DEBOUNCE_MS = 300;
+  const DEFAULT_URL_DEBOUNCE_MS = 300;
 
   function isObject(value) {
     return !!value && typeof value === "object" && !Array.isArray(value);
@@ -15,7 +15,7 @@
   }
 
   // Scope client for one frame. The top frame recognizes the page (resolve-page-scope), keeps the
-  // sessionStorage marker in sync and re-resolves when <title> changes; iframes only follow the
+  // sessionStorage marker in sync and re-resolves when the URL changes; iframes only follow the
   // tab's recorded scope (get-tab-scope + page-scope-changed) and never write anything.
   function createScopeClient(options) {
     const opts = options || {};
@@ -23,7 +23,7 @@
     const doc = opts.document;
     const systemScopeApi = opts.systemScopeApi;
     const isTopFrame = opts.isTopFrame !== false;
-    const titleDebounceMs = typeof opts.titleDebounceMs === "number" && opts.titleDebounceMs >= 0 ? opts.titleDebounceMs : DEFAULT_TITLE_DEBOUNCE_MS;
+    const urlDebounceMs = typeof opts.urlDebounceMs === "number" && opts.urlDebounceMs >= 0 ? opts.urlDebounceMs : DEFAULT_URL_DEBOUNCE_MS;
     const sendRuntimeMessage = typeof opts.sendRuntimeMessage === "function"
       ? opts.sendRuntimeMessage
       : function () { return Promise.resolve(null); };
@@ -35,8 +35,8 @@
     const systemNames = {};
     let resolution = buildFallbackResolution(readInfo());
     let requestSeq = 0;
-    let lastResolvedTitle = null;
-    let titleTimer = null;
+    let lastResolvedInfo = "";
+    let urlTimer = null;
     let started = null;
     let tabScopeBroadcastSeen = false;
     let activationPromise = null;
@@ -47,15 +47,11 @@
       } catch (_) {}
     }
 
-    function readTitle() {
-      return doc && typeof doc.title === "string" ? doc.title : "";
-    }
-
     function readInfo() {
       try {
-        return systemScopeApi.readPageInfo(win.location, readTitle());
+        return systemScopeApi.readPageInfo(win.location);
       } catch (_) {
-        return { hostname: "", lastPath: "", origin: "", pathname: "", port: "", protocol: "", query: {}, title: readTitle() };
+        return { hostname: "", lastPath: "", port: "", protocol: "", query: {} };
       }
     }
 
@@ -69,12 +65,13 @@
 
     function buildFallbackResolution(info) {
       const fallbackScope = getFallbackScope(info);
-      return { fallbackScope, marker: null, scope: fallbackScope, system: null };
+      return { candidates: [], fallbackScope, marker: null, scope: fallbackScope, system: null };
     }
 
     function normalizeResolution(raw) {
       if (!isObject(raw) || typeof raw.scope !== "string" || !raw.scope) return null;
       return {
+        candidates: (Array.isArray(raw.candidates) ? raw.candidates : []).map(normalizeSystem).filter(Boolean),
         fallbackScope: typeof raw.fallbackScope === "string" && raw.fallbackScope ? raw.fallbackScope : resolution.fallbackScope,
         marker: systemScopeApi.normalizeSessionMarker(raw.marker),
         scope: raw.scope,
@@ -113,6 +110,7 @@
       return (
         a.scope === b.scope &&
         a.fallbackScope === b.fallbackScope &&
+        JSON.stringify(a.candidates) === JSON.stringify(b.candidates) &&
         (a.system ? a.system.id + "\n" + a.system.name : "") === (b.system ? b.system.id + "\n" + b.system.name : "")
       );
     }
@@ -152,12 +150,12 @@
 
     function resolvePage() {
       const info = readInfo();
-      lastResolvedTitle = info.title;
+      lastResolvedInfo = JSON.stringify(info);
       return requestTopResolution({ info, marker: readMarker(), type: "resolve-page-scope" });
     }
 
-    // A prerendered page is not shown yet: recognizing it would record the tab scope (and maybe
-    // create a system) for a page the user may never open, so resolving waits for activation.
+    // A prerendered page is not shown yet: recognizing it would record the tab scope for a page the
+    // user may never open, so resolving waits for activation.
     function isPrerendering() {
       return !!doc && doc.prerendering === true;
     }
@@ -172,23 +170,22 @@
       return activationPromise;
     }
 
-    function handleTitleMutation() {
-      if (titleTimer !== null) win.clearTimeout(titleTimer);
-      titleTimer = win.setTimeout(function () {
-        titleTimer = null;
-        // Activation resolves with the then-current title anyway.
-        if (isPrerendering() || readTitle() === lastResolvedTitle) return;
+    function handleUrlChange() {
+      if (urlTimer !== null) win.clearTimeout(urlTimer);
+      urlTimer = win.setTimeout(function () {
+        urlTimer = null;
+        // Activation resolves with the then-current URL anyway.
+        if (isPrerendering() || JSON.stringify(readInfo()) === lastResolvedInfo) return;
         resolvePage();
-      }, titleDebounceMs);
+      }, urlDebounceMs);
     }
 
-    function observeTitle() {
-      const Observer = win && win.MutationObserver;
-      const target = doc && (doc.head || doc.documentElement);
-      if (typeof Observer !== "function" || !target) return;
-      try {
-        new Observer(handleTitleMutation).observe(target, { characterData: true, childList: true, subtree: true });
-      } catch (_) {}
+    // SPA routing changes the last path and query without loading a document. The Navigation API
+    // (Chrome 102+) also reports pushState/replaceState calls made by the page's own scripts.
+    function observeUrl() {
+      const navigation = win && win.navigation;
+      if (!navigation || typeof navigation.addEventListener !== "function") return;
+      navigation.addEventListener("currententrychange", handleUrlChange);
     }
 
     function handleRuntimeMessage(message) {
@@ -206,7 +203,7 @@
     }
 
     function startTopFrame() {
-      observeTitle();
+      observeUrl();
       addRuntimeMessageListener(handleRuntimeMessage);
       if (win && typeof win.addEventListener === "function") {
         // The background clears the tab scope on navigation; a bfcache restore needs a new record.
@@ -313,7 +310,7 @@
   }
 
   const api = {
-    DEFAULT_TITLE_DEBOUNCE_MS,
+    DEFAULT_URL_DEBOUNCE_MS,
     MARKER_STORAGE_KEY,
     createScopeClient
   };

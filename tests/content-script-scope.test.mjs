@@ -12,8 +12,8 @@ const systemScopeApi = systemScopeSandbox.ChromeTestDataSystemScope;
 const scopeClientPkg = await import("../extension/src/content-script-scope.js");
 const { createScopeClient, MARKER_STORAGE_KEY } = scopeClientPkg.default || scopeClientPkg;
 
-const SYSTEM_A = { fallbackScope: "host:localhost:5173", marker: { id: "a", manual: false, name: "客户管理" }, scope: "system:a", system: { id: "a", name: "客户管理" } };
-const FALLBACK = { fallbackScope: "host:localhost:5173", marker: null, scope: "host:localhost:5173", system: null };
+const SYSTEM_A = { candidates: [], fallbackScope: "host:localhost:5173", marker: { id: "a", manual: false, name: "客户管理" }, scope: "system:a", system: { id: "a", name: "客户管理" } };
+const FALLBACK = { candidates: [], fallbackScope: "host:localhost:5173", marker: null, scope: "host:localhost:5173", system: null };
 
 function flush() {
   return new Promise(function (resolve) { setImmediate(resolve); });
@@ -42,7 +42,7 @@ function createSessionStorage(initial, options) {
 function createEnv(options) {
   const opts = options || {};
   const timers = [];
-  const observers = [];
+  const navigationListeners = {};
   const windowListeners = {};
   const runtimeListeners = [];
   const messages = [];
@@ -53,24 +53,9 @@ function createEnv(options) {
     },
     documentElement: { id: "html" },
     head: { id: "head" },
-    prerendering: opts.prerendering === true,
-    title: opts.title || ""
+    prerendering: opts.prerendering === true
   };
-  class FakeMutationObserver {
-    constructor(callback) {
-      this.callback = callback;
-      this.target = null;
-      this.config = null;
-      observers.push(this);
-    }
-    observe(target, config) {
-      this.target = target;
-      this.config = config;
-    }
-    disconnect() {}
-  }
   const window = {
-    MutationObserver: FakeMutationObserver,
     addEventListener(type, listener) {
       if (opts.windowListenerThrows) throw new Error("blocked");
       windowListeners[type] = listener;
@@ -78,6 +63,9 @@ function createEnv(options) {
     clearTimeout(id) {
       const timer = timers.find(function (item) { return item.id === id; });
       if (timer) timer.cleared = true;
+    },
+    navigation: opts.navigation === null ? undefined : {
+      addEventListener(type, listener) { navigationListeners[type] = listener; }
     },
     location: Object.assign({
       hostname: "localhost",
@@ -116,7 +104,7 @@ function createEnv(options) {
       runtimeListeners.forEach(function (listener) { listener(message); });
     },
     messages,
-    observers,
+    navigationListeners,
     runTimers() {
       timers.splice(0).forEach(function (timer) {
         if (!timer.cleared) timer.fn();
@@ -135,8 +123,7 @@ test("start sends the stored marker with resolve-page-scope and writes back the 
     respond(message) {
       return message.type === "resolve-page-scope" ? { ...SYSTEM_A, marker: { id: "a", manual: false, name: "客户管理（新）" } } : null;
     },
-    sessionStorage,
-    title: "用户列表 - 客户管理"
+    sessionStorage
   });
 
   const resolution = await env.client.start();
@@ -146,7 +133,7 @@ test("start sends the stored marker with resolve-page-scope and writes back the 
   assert.deepEqual(env.messages[0].marker, stored);
   assert.equal(env.messages[0].info.hostname, "localhost");
   assert.equal(env.messages[0].info.port, "5173");
-  assert.equal(env.messages[0].info.title, "用户列表 - 客户管理");
+  assert.deepEqual(env.messages[0].info, { hostname: "localhost", lastPath: "users", port: "5173", protocol: "http:", query: {} });
   assert.equal(resolution.scope, "system:a");
   assert.equal(env.client.getScope(), "system:a");
   assert.deepEqual(JSON.parse(sessionStorage.values.get(MARKER_STORAGE_KEY)), { id: "a", manual: false, name: "客户管理（新）" });
@@ -154,7 +141,7 @@ test("start sends the stored marker with resolve-page-scope and writes back the 
 
 test("start removes the marker when the resolution carries none", async () => {
   const sessionStorage = createSessionStorage({ [MARKER_STORAGE_KEY]: JSON.stringify({ id: "gone", name: "旧系统" }) });
-  const env = createEnv({ respond() { return FALLBACK; }, sessionStorage, title: "其他项目" });
+  const env = createEnv({ respond() { return FALLBACK; }, sessionStorage });
 
   await env.client.start();
 
@@ -165,8 +152,7 @@ test("start removes the marker when the resolution carries none", async () => {
 test("start completes when sessionStorage access throws", async () => {
   const env = createEnv({
     respond() { return SYSTEM_A; },
-    sessionStorage: createSessionStorage({}, { throws: true }),
-    title: "客户管理"
+    sessionStorage: createSessionStorage({}, { throws: true })
   });
 
   const resolution = await env.client.start();
@@ -187,11 +173,11 @@ test("start falls back to the page's own scope when messaging fails and never re
   assert.deepEqual(env.client.getResolution(), FALLBACK);
 });
 
-test("a title that appears after start re-resolves once after the debounce and notifies listeners", async () => {
+test("an SPA route change re-resolves once after the debounce and notifies listeners", async () => {
   const env = createEnv({
     respond(message) {
       if (message.type !== "resolve-page-scope") return null;
-      return message.info.title === "客户管理" ? SYSTEM_A : FALLBACK;
+      return message.info.lastPath === "crm" ? SYSTEM_A : FALLBACK;
     }
   });
   const changes = [];
@@ -199,13 +185,10 @@ test("a title that appears after start re-resolves once after the debounce and n
   await env.client.start();
   env.client.onChange(function (resolution) { changes.push(resolution.scope); });
   assert.equal(env.client.getScope(), "host:localhost:5173");
-  assert.equal(env.observers.length, 1);
-  assert.equal(env.observers[0].target, env.document.head);
-  assert.deepEqual(env.observers[0].config, { characterData: true, childList: true, subtree: true });
 
-  env.document.title = "客户管理";
-  env.observers[0].callback([]);
-  env.observers[0].callback([]);
+  env.window.location.pathname = "/crm";
+  env.navigationListeners.currententrychange();
+  env.navigationListeners.currententrychange();
   assert.equal(env.messages.length, 1);
   assert.equal(env.timers.filter(function (timer) { return !timer.cleared; }).length, 1);
   assert.equal(env.timers.at(-1).delay, 300);
@@ -214,31 +197,42 @@ test("a title that appears after start re-resolves once after the debounce and n
 
   assert.equal(env.messages.length, 2);
   assert.equal(env.messages[1].type, "resolve-page-scope");
-  assert.equal(env.messages[1].info.title, "客户管理");
+  assert.equal(env.messages[1].info.lastPath, "crm");
   assert.equal(env.client.getScope(), "system:a");
   assert.deepEqual(changes, ["system:a"]);
 });
 
-test("head mutations that keep the same title do not re-resolve", async () => {
-  const env = createEnv({ respond() { return SYSTEM_A; }, title: "客户管理" });
+test("history updates that keep the identifying URL fields do not re-resolve", async () => {
+  const env = createEnv({ respond() { return SYSTEM_A; } });
   await env.client.start();
 
-  env.observers[0].callback([]);
+  env.window.location.pathname = "/admin/users";
+  env.navigationListeners.currententrychange();
   env.runTimers();
   await flush();
 
   assert.equal(env.messages.length, 1);
 });
 
-test("the title observer falls back to documentElement without a head", async () => {
-  const env = createEnv({ respond() { return FALLBACK; } });
-  env.document.head = null;
+test("start works without the Navigation API", async () => {
+  const env = createEnv({ navigation: null, respond() { return SYSTEM_A; } });
+  assert.equal((await env.client.start()).scope, "system:a");
+});
+
+test("tied candidates reach listeners even when the scope stays the same", async () => {
+  let reply = FALLBACK;
+  const env = createEnv({ respond() { return reply; } });
   await env.client.start();
-  assert.equal(env.observers[0].target, env.document.documentElement);
+  const changes = [];
+  env.client.onChange(function (resolution) { changes.push(resolution.candidates); });
+  reply = { ...FALLBACK, candidates: [{ id: "a", name: "客户管理" }, { id: "b", name: "订单中心" }] };
+  env.dispatchRuntimeMessage({ type: "request-page-scope" });
+  await flush();
+  assert.deepEqual(changes, [reply.candidates]);
 });
 
 test("a bfcache restore re-resolves the page scope", async () => {
-  const env = createEnv({ respond() { return SYSTEM_A; }, title: "客户管理" });
+  const env = createEnv({ respond() { return SYSTEM_A; } });
   await env.client.start();
 
   env.windowListeners.pageshow({ persisted: false });
@@ -266,7 +260,7 @@ test("iframes ask for the tab scope instead of resolving and follow page-scope-c
 
   assert.deepEqual(env.messages.map(function (message) { return message.type; }), ["get-tab-scope"]);
   assert.equal(resolution.scope, "host:static.example.com");
-  assert.equal(env.observers.length, 0);
+  assert.deepEqual(env.navigationListeners, {});
 
   env.dispatchRuntimeMessage({ resolution: SYSTEM_A, type: "page-scope-changed" });
   assert.equal(env.client.getScope(), "system:a");
@@ -299,8 +293,7 @@ test("setSiteFeatureEnabled sends the current scope, page info and marker", asyn
   const sessionStorage = createSessionStorage();
   const env = createEnv({
     respond(message) { return message.type === "set-site-feature-enabled" ? SYSTEM_A : FALLBACK; },
-    sessionStorage,
-    title: "客户管理"
+    sessionStorage
   });
   await env.client.start();
 
@@ -310,7 +303,7 @@ test("setSiteFeatureEnabled sends the current scope, page info and marker", asyn
   assert.equal(message.type, "set-site-feature-enabled");
   assert.equal(message.enabled, true);
   assert.equal(message.scope, "host:localhost:5173");
-  assert.equal(message.info.title, "客户管理");
+  assert.equal(message.info.port, "5173");
   assert.equal(message.marker, null);
   assert.equal(resolution.scope, "system:a");
   assert.deepEqual(JSON.parse(sessionStorage.values.get(MARKER_STORAGE_KEY)), SYSTEM_A.marker);
@@ -359,7 +352,7 @@ test("onChange returns an unsubscribe function", async () => {
 });
 
 test("the top frame re-resolves when the background asks for the page scope", async () => {
-  const env = createEnv({ respond() { return SYSTEM_A; }, title: "客户管理" });
+  const env = createEnv({ respond() { return SYSTEM_A; } });
   await env.client.start();
   assert.equal(env.messages.length, 1);
 
@@ -381,7 +374,7 @@ test("iframes ignore request-page-scope", async () => {
 });
 
 test("a prerendering page resolves only after activation", async () => {
-  const env = createEnv({ prerendering: true, respond() { return SYSTEM_A; }, title: "客户管理" });
+  const env = createEnv({ prerendering: true, respond() { return SYSTEM_A; } });
   let settled = false;
   const started = env.client.start().then(function (resolution) {
     settled = true;
@@ -420,8 +413,7 @@ test("a failed manual switch restores the previous marker and resolves to null",
       if (message.type === "resolve-page-scope") return SYSTEM_A;
       return null;
     },
-    sessionStorage,
-    title: "客户管理"
+    sessionStorage
   });
   await env.client.start();
 

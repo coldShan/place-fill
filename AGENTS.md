@@ -17,18 +17,18 @@
 
 - `extension/`: Chrome Manifest V3 extension source (the only directory shipped in release zips)
 - `extension/background.js`: service worker; must stay at the extension root
-- `extension/src/`: plain-JS extension modules, content-script CSS (`theme.css`, `sidepanel.css`), and extension-page scripts
+- `extension/src/`: plain-JS extension modules, the Shadow DOM UI stylesheet (`sidepanel.css`), the global page-input focus stylesheet (`page-focus.css`), the data manager theme (`theme.css`), and extension-page scripts
 - `extension/generated/`: committed Vite output (`data-manager.js`, `data-manager.css`, `data-manager-bridge.js`, `data-records-api.js`, `offline-form-snapshot-api.js`, `system-scope-api.js`)
-- `extension/src-ts/shared/`: shared TypeScript logic (data records, data-manager routing, field meta, offline form snapshots, `system-scope.ts` scope keys and identification, `system-registry.ts` system profile registry, `scope-migration.ts` legacy-data migration)
+- `extension/src-ts/shared/`: shared TypeScript logic (data records, data-manager routing, field meta, offline form snapshots, `system-scope.ts` scope keys and environment-based identification, `system-registry.ts` system profile registry, `scope-migration.ts` legacy-data migration)
 - `extension/src-ts/bridges/`: IIFE entry points that expose shared TypeScript logic as globals (`system-scope-global.ts` exposes `ChromeTestDataSystemScope`)
-- `extension/src-ts/pages/data-manager/`: data manager page (Preact + TSX, animal-island-ui components) — `main.tsx` entry, `app.tsx` page state, `components/`, `state/` hooks, `lib/` pure helpers, and `style.css`
+- `extension/src-ts/pages/data-manager/`: data manager page (Preact + TSX) — `main.tsx` entry, `app.tsx` page state, `components/` feature components, `ui/` interface layer (buttons, inputs, dialogs, icons, toast), `state/` hooks, `lib/` pure helpers, and `style.css`
 - `extension/*.html`: extension pages — `data-manager.html`, `ai-permission.html` (AI host permission grant), `local-annotation-permission.html` (local directory backup grant)
 - `extension/assets/`: Lucide icons (`icons/lucide/`) and app icons (`app-icons/`)
 - `extension/scripts/`: icon, version-sync, packaging, and release scripts
 - `scripts/build-extension.mjs`: Vite build driver for all `extension/generated/` outputs
 - `assets/`: README images and logo sources (not shipped)
 - `mock-form/`: local manual verification pages (`index.html`, `element-ui-demo.html`, `element-plus-demo.html`)
-- `tests/`: `*.test.mjs` (node:test) and `*.test.ts` (tsx) tests
+- `tests/`: `*.test.mjs` (node:test) and `*.test.ts` (tsx) tests; `tests/helpers/panel-harness.mjs` mounts the real panel and smart-fill controllers, and `tests/helpers/data-manager-harness.mjs` the built data manager page, in happy-dom (dev dependency) for DOM behaviour tests
 - `releases/`: local release artifacts output directory
 - `nodata.png`: default PNG carrier prepended to each release zip to create `releases/place-fill.png`
 - `*.zip`: exported delivery artifacts, kept local and ignored by Git
@@ -92,12 +92,13 @@ pnpm release:verify --carrier /tmp/place-fill-update.png
 
 ## Architecture
 
-- Content scripts are loaded sequentially by Chrome from `extension/manifest.json`.
+- Chrome injects the content-script bootstrap from `extension/manifest.json`; the rest of the content-script runtime is loaded on demand (see Content Script Load Order).
 - Plain-JS modules under `extension/src/` use IIFE wrappers; shared modules expose `ChromeTestData*` globals for browser use and CommonJS exports for Node.js tests.
 - TypeScript is bundled by `scripts/build-extension.mjs` (Vite library mode) into `extension/generated/`, targeting `chrome109` without minification or source maps. The build clears `extension/generated/` first.
-- The data manager page is written in Preact TSX (`jsxImportSource: "preact"` in both the Vite build and `tsconfig.json`) and uses the React component library `animal-island-ui` (with its `naive-icons` icon set) for an Animal Crossing–style, light-only UI. The data-manager Vite build aliases `react`, `react-dom` and `react/jsx-runtime` to `preact/compat` / `preact/jsx-runtime`, and `tsconfig.json` maps the same names through `paths`; never add React itself. The `trimAnimalIslandAssets` plugin in `scripts/build-extension.mjs` drops the library's Noto Sans SC Chinese font files (Nunito and the Latin subset stay; Chinese falls back to system fonts), stubs the unused `Background` scene illustrations, and points the library's bundled `react-dom/client` shim at `preact/compat/client`. `preact`, `animal-island-ui`, `naive-icons` and `classnames` are bundled into `generated/data-manager.*`; the IIFE bridges stay framework-free. Style the page from the library's `--animal-*` tokens in `style.css`, and keep the native table, drag sorting and inline detail drawer rather than the library `Table`/`Drawer`.
-- `extension/data-manager.html` only loads `src/data-manager-loader.js`. The loader fetches `generated/data-manager.css`, `src/generators.js` (field generators and validators), and `generated/data-manager.js` with `cache: "no-store"`, then attaches or imports each with `?v=<content hash>` (falling back to the manifest version). Chrome derives extension-file ETags from modification time only, so overwriting the extension folder or repackaging the same version could otherwise serve stale assets. Keep the loader stable; add new page assets to its asset list rather than to the HTML. The app mounts into `#app`.
-- Keep data manager logic that does not touch the DOM in `pages/data-manager/lib/` so it stays testable with `tsx --test` (see `tests/data-manager-lib.test.ts`); `tests/data-manager-page-ui.test.mjs` guards page structure and styling conventions.
+- The data manager page is written in Preact TSX (`jsxImportSource: "preact"` in both the Vite build and `tsconfig.json`). `preact`, `animal-island-ui`, `naive-icons` and `classnames` are bundled into `generated/data-manager.*` (React is aliased to `preact/compat`; never add it); the IIFE bridges stay framework-free.
+- `extension/data-manager.html` only loads `src/data-manager-loader.js`. The loader fetches `src/theme.css`, `generated/data-manager.css`, `src/icon-assets.js`, `src/generators.js` (field generators and validators), and `generated/data-manager.js` with `cache: "no-store"`, then attaches or imports each with `?v=<content hash>` (falling back to the manifest version). Chrome derives extension-file ETags from modification time only, so overwriting the extension folder or repackaging the same version could otherwise serve stale assets. Keep the loader stable; add new page assets to its asset list rather than to the HTML. The app mounts into `#app`.
+- Data manager pages build every control from `pages/data-manager/ui/` (imported through `ui/index.ts`; props are defined in `ui/types.ts`). Never write control classes, form inputs or component-library imports in `app.tsx`, `components/` or `state/`: a visual redesign must only touch `ui/`, `style.css`, `tests/data-manager-ui-layer.test.mjs` and the build dependencies it needs. See `ui/README.md` for the current implementation.
+- Keep data manager logic that does not touch the DOM in `pages/data-manager/lib/` so it stays testable with `tsx --test` (see `tests/data-manager-lib.test.ts`); `tests/data-manager-page-ui.test.mjs` guards page structure and the `ui/` boundary, `tests/data-manager-ui-layer.test.mjs` guards the current visual implementation, and `tests/data-manager-dom.test.mjs` operates the built page by visible text through `tests/helpers/data-manager-harness.mjs`.
 - Generated IIFE bridges expose shared TypeScript logic to content scripts and the background worker.
 - `background.js` runs as the extension service worker (context menus, action click, backup reminder alarms, GitHub update check, data-manager bridge, opening permission pages, system identification and legacy-data migration).
 - Content scripts run in all frames (`all_frames: true`) at `document_idle` on `<all_urls>`.
@@ -116,24 +117,34 @@ pnpm release:verify --carrier /tmp/place-fill-update.png
 
 ### Content Script Load Order
 
+Chrome injects only a small bootstrap into every frame (`manifest.json` `content_scripts`):
+
+1. `generated/system-scope-api.js`: scope keys, system identification, registry and legacy migration helpers
+2. `site-feature-toggle.js`: per-system smart-fill toggle
+3. `content-script-scope.js`: page scope resolution (sessionStorage `ctdp.system` marker, URL-change watching, background queries and pushes)
+4. `content-script-bootstrap.js`: resolves the scope, reads the toggle, and loads the full runtime on demand
+
+`content-script-bootstrap.js` loads the runtime with `import(chrome.runtime.getURL(path))`, one script at a time in the order of its `RUNTIME_SCRIPTS` list, when the current scope is enabled (at start, after a scope change, or when `ctdp.siteFeatureEnabled.v1` changes) or when a UI message arrives (`toggle-test-data-panel`, `add-current-page-to-favorites`, annotation menu messages). Those messages are queued and replayed once `content-script.js` calls `attachRuntime`. Before the runtime loads, the bootstrap also syncs the context menu on right-click. Every runtime script must stay listed in the `web_accessible_resources` entry next to `src/sidepanel.css` (`tests/manifest.test.mjs` checks this). Runtime scripts run as dynamically imported modules, so they must expose globals through `globalThis` (the IIFE pattern above), never through top-level `var`.
+
+`RUNTIME_SCRIPTS` order:
+
 1. `field-meta.js`: field definitions
-2. `generated/system-scope-api.js`: scope keys, system identification, registry and legacy migration helpers
-3. `site-feature-toggle.js`: per-system smart-fill toggle
-4. `ai-recognition.js`: AI recognition configuration and request helpers
-5. `generators.js`: test data generators
-6. `panel-state.js`: panel expand/collapse state
-7. `editable-target.js`: editable target detection
-8. `element-form-control.js`: Element UI and Element Plus form adapters
-9. `icon-assets.js`: icon path mapping
-10. `generated/offline-form-snapshot-api.js`: shared offline snapshot helpers
-11. `smart-fill.js`: field recognition and manual annotation storage
-12. `ai-form-snapshot.js`: sanitized form snapshot orchestration
-13. `storage-mirror.js`: shared full-backup data shape and IndexedDB mirror helpers
-14. `generated/data-records-api.js`: shared data-record helpers
-15. `content-script-scope.js`: page scope resolution (sessionStorage `ctdp.system` marker, title watching, background queries and pushes)
-16. `content-script-panel.js`: side panel controller
-17. `content-script-smartfill.js`: floating fill UI near inputs
-18. `content-script.js`: top-level orchestrator
+2. `ai-recognition.js`: AI recognition configuration and request helpers
+3. `generators.js`: test data generators
+4. `panel-state.js`: panel expand/collapse state
+5. `editable-target.js`: editable target detection
+6. `element-form-control.js`: Element UI and Element Plus form adapters
+7. `icon-assets.js`: icon path mapping
+8. `generated/offline-form-snapshot-api.js`: shared offline snapshot helpers
+9. `smart-fill.js`: field recognition and manual annotation storage
+10. `ai-form-snapshot.js`: sanitized form snapshot orchestration
+11. `storage-mirror.js`: shared full-backup data shape and IndexedDB mirror helpers
+12. `generated/data-records-api.js`: shared data-record helpers
+13. `shadow-mount.js`: closed Shadow DOM hosts (`<ctdp-host>`) for the panel and floating UI
+14. `page-form-fill.js`: page form collection for one-click fill and favorites (fill targets, fallback values, sensitive-control filtering)
+15. `content-script-panel.js`: side panel controller
+16. `content-script-smartfill.js`: floating fill UI near inputs
+17. `content-script.js`: top-level orchestrator (reuses the bootstrap's scope client through `ChromeTestDataContentBootstrapContext`)
 
 ### Background Worker Load Order
 
@@ -145,15 +156,16 @@ pnpm release:verify --carrier /tmp/place-fill-update.png
 4. `src/ai-recognition.js`
 5. `src/smart-fill.js`
 6. `src/storage-mirror.js`
-7. `src/local-annotation-file.js` (only on Chrome `122+`)
-8. `generated/data-manager-bridge.js`
+7. `src/extension-update.js` (GitHub latest-release check and the repository-only update URL whitelist)
+8. `src/local-annotation-file.js` (only on Chrome `122+`)
+9. `generated/data-manager-bridge.js`
 
 When adding a background dependency, keep this list, `tests/background-runtime.test.mjs`, and Chrome 109 compatibility in mind.
 
 The background worker owns system identification:
 
-- Message handlers: `resolve-page-scope` (top-frame identification), `get-tab-scope` (iframe lookup), `set-site-feature-enabled` (toggle plus first-record system creation), `select-system` (manual switch), and `list-systems`. `resolve-page-scope`, `set-site-feature-enabled` and `select-system` accept only top-frame senders (`frameId === 0`).
-- Registry edits from the data manager page go through `save-system`, `delete-system` and `dismiss-anomalies` (accepted only from extension pages); the page never calls the registry writers directly.
+- Message handlers: `resolve-page-scope` (top-frame identification), `get-tab-scope` (iframe lookup), `set-site-feature-enabled` (toggle only; never creates a system), `select-system` (manual switch), and `list-systems`. `resolve-page-scope`, `set-site-feature-enabled` and `select-system` accept only top-frame senders (`frameId === 0`).
+- Registry edits from the data manager page go through `save-system` and `delete-system` (accepted only from extension pages); the page never calls the registry writers directly. After either one, background sends `request-page-scope` to every tab with a recorded scope so open pages pick up the change.
 - When a tab finishes loading (`tabs.onUpdated` status `complete`) without a fresh tab scope, background sends `request-page-scope` to frame 0 and the top-frame client resolves again. Prerendered pages resolve only after `prerenderingchange`.
 - Per-tab scope results live in `chrome.storage.session` under `ctdp.tabScopes` (accessed only from background; content scripts go through messages) and are cleaned up on `tabs.onRemoved`.
 - Every read-modify-write of the system registry or scoped data goes through one serialized queue (`enqueueRegistryTask`), so concurrent messages cannot overwrite each other.
@@ -161,8 +173,8 @@ The background worker owns system identification:
 
 ### Extension Pages
 
-- `data-manager.html`: per-scope favorites and generated-history management (Preact TSX, `generated/data-manager.js`): search, per-field copy, detail drawer editing, copying favorites to other scopes (typed hosts are mapped to their owning system), favorites JSON import/export, and live refresh through `chrome.storage.onChanged`. It also hosts the 「系统标注」 tab: list and search systems (name, title keywords, hostname), click a row to open its editor directly (everything except the ID is editable; identification anomalies and their 「忽略」 action are shown at the top of the editor), add a system manually, delete a system (the dialog lets the user pick which environment's fallback scope receives its data), and deep-link with `?view=systems&system=<id>`.
-- The side panel (`content-script-panel.js`) shows a current-system row (`当前系统：<name>` or `未识别（<fallback scope>）`), a 「管理系统」 link to the 系统标注 tab, and on local hosts only a 「切换系统」 select (manual switch).
+- `data-manager.html`: per-scope favorites and generated-history management (Preact TSX, `generated/data-manager.js`): search, per-field copy, detail drawer editing, copying favorites to other scopes (typed hosts are mapped to their owning system), favorites JSON import/export, and live refresh through `chrome.storage.onChanged`. It also hosts the 「系统标注」 tab: list and search systems (name, environment fields), click a row to open its editor directly (everything except the ID is editable; the name is required), add a system manually, delete a system (the dialog lets the user pick which environment's fallback scope receives its data), and deep-link with `?view=systems&system=<id>`. `system=new` opens the editor for a new system with the hostname and port of `scope` prefilled and the name left blank.
+- The side panel (`content-script-panel.js`) shows a current-system row (`当前系统：<name>`, `未识别（<fallback scope>）`, or the names of the tied systems), a 「管理系统」 link to the 系统标注 tab (「登记系统」 on unrecognized pages with a host), and, once any system exists, a 「切换系统」 select (manual switch for the current tab, on every host).
 - `ai-permission.html` + `src/ai-permission-page.js`: requests optional host permission for the configured AI endpoint origin.
 - `local-annotation-permission.html` + `src/local-annotation-permission-page.js`: picks and grants the persistent backup directory (Chrome `122+`), using `storage-mirror.js` and `local-annotation-file.js`. With `?mode=change` (opened from the panel's 「更换目录」 button) it always shows the picker and calls `changeDirectory`, which keeps the previous folder and auto-backup state if the switch fails.
 
@@ -170,11 +182,12 @@ The background worker owns system identification:
 
 - All persistent state lives in `chrome.storage.local` under versioned `ctdp.*.v1` keys.
 - Configuration is isolated by business system, not by URL. Site feature toggles (`ctdp.siteFeatureEnabled.v1`), favorites, generated history, manual field annotations (`ctdp.smartFillOverrides.v1`, keyed `<scope>::<frame>::<fingerprint>`) and AI field mappings (`ctdp.aiFieldMappings.v1`) all use the same scope key. Toggles default to disabled until the user enables smart-fill and right-click annotation.
-- Scope key: `system:<id>` when the page is identified as a system. Otherwise a fallback: `host:<hostname>:<port>` for local hosts (`localhost`, `127.0.0.1`, `[::1]`, `0.0.0.0`, `*.localhost`) when the URL has a port (else `host:<hostname>`), `host:<hostname>` for external IPs (LAN IPs included) and domains (IPv6 hostnames are encoded as `v6-…`), and `file:local` for hostless pages such as `file://`.
-- Systems live in `ctdp.systemProfiles.v1` (listed in `STORAGE_KEYS`, so it is part of full backup). Each system has an immutable ID, a name, title keywords, environments (hostname, port, selected identifying query params, optional last path). A profile carries no enabled flag: enablement lives in `ctdp.siteFeatureEnabled.v1` under `system:<id>`, and the data manager derives 「已停用」 from that map. Never store or export full query strings; only user-selected identifying params. Anomaly records keep origin + pathname only.
-- Identification runs in the top frame only: the page `sessionStorage` marker `ctdp.system` (the only page storage key the extension writes) is the first priority — while its system exists it is used as-is, whatever the title, host or port (sessionStorage is per tab and per origin, so SPA route titles never re-identify; another project on the same port is identified in a new tab or through the panel's 「切换系统」). Without a marker, non-local hosts resolve by hostname ownership, and local hosts match on hostname+port plus title keywords and selected params (title keywords matched by inclusion; generic titles such as `Vite App`, `React App`, `Vue App`, `Document`, `Untitled` and blank titles are ignored). A system without usable keywords matches any title through an environment with identifying params or a last path, but through a host:port-only environment only pages whose own title is generic or blank. iframes ask background for the tab's scope.
-- Toggle on with no matching system: at the moment the toggle is enabled on a not-yet-identified page (`set-site-feature-enabled`, create branch of `resolvePageScope`), a system is created and the fallback scope's existing favorites, history and annotations are merged into it. Its default name and keyword is the stable title segment: the title is split on ` - `, `|`, `_`, `—`, `–` and the last non-generic segment is kept (the whole title without separators), capped at 200 characters. After a local `host:port` fallback scope is adopted, its toggle is pinned to an explicit `false`. Environments newly added in the 系统标注 editor adopt their fallback scope's data the same way. A title hit on a new host auto-adds that host (marked automatic) only when the toggle is on; a non-local host already owned by another system stays there and is flagged as an anomaly. Toggle off keeps the system and only marks it disabled.
-- Legacy data (old URL-keyed shape) is migrated automatically: domain/external-IP records move to `host:<hostname>`, annotations fold to the fallback scope (newer `updatedAt` wins on conflict), and old localhost-style records without a port become a `legacy:<host>` group shown only in the data manager (favorites can be copied out, history is view-only). An old local-host toggle acts as the per-port default the first time a `host:port` is visited, and applies only once per port (the port's own toggle is pinned off once a system adopts it). Restoring a backup in the old format triggers the migration again; such a backup has no `ctdp.systemProfiles.v1`, so the restore clears the current systems.
+- Scope key: `system:<id>` when the page is identified as a system. Otherwise a fallback: `host:<hostname>[:<port>]` for local hosts, IPs and domains alike (`location.port`, so default ports are omitted; IPv6 hostnames are encoded as `v6-…`), and `file:local` for hostless pages such as `file://`.
+- Systems live in `ctdp.systemProfiles.v1` (listed in `STORAGE_KEYS`, so it is part of full backup). Each system has an immutable ID, a user-given name and environments (hostname, port, optional last path, optional identifying query params). A profile carries no enabled flag: enablement lives in `ctdp.siteFeatureEnabled.v1` under `system:<id>`, and the data manager derives 「已停用」 from that map. Never store or export full query strings; only user-entered identifying params.
+- Identification uses environment fields only and is the same for every host; never use the page title, and never create, name or extend a system automatically. An environment matches when hostname, port and every filled optional field equal the page's; the environment with the most filled fields wins. Systems that tie are not guessed: the page stays on its fallback scope and `candidates` lists them for the panel's 「切换系统」. `saveSystem` requires a name and rejects an environment identical to another system's, except on local hosts, where projects take turns on one port.
+- Identification runs in the top frame only, on load, on URL changes (Navigation API `currententrychange`, compared by the environment fields) and on `request-page-scope`. The page `sessionStorage` marker `ctdp.system` (the only page storage key the extension writes) carries the system to later pages of the tab whose URL lost the entry path or params: an automatic marker applies while its system still covers the hostname and port and no identifying param contradicts it, and yields to another system that matches on path or params. A manual marker (「切换系统」) always wins while its system exists. iframes ask background for the tab's scope.
+- Unregistered pages work on their fallback scope (toggle, favorites, history, annotations). Saving a system moves the fallback scope data and toggle of its newly added environments into it and pins the fallback toggle to an explicit `false`; deleting a system moves them back.
+- Legacy data is migrated by `migrateLegacyScopes`. URL-keyed records and toggles become the port-less `legacy:<hostname>`; annotations go to the fallback scope of their old origin, port included (newer `updatedAt` wins on conflict). For remote hosts each port copies `legacy:<hostname>` once, on its first visit or registration (its own toggle entry marks it done, so every remote legacy scope needs a toggle entry). For local hosts only the toggle acts as the per-port default; the old records stay in the legacy group. System profiles written by title recognition (`titles`, `anomalies`, `autoAdded`) are stripped of those fields, and the port-less remote `host:` scopes of that format become legacy scopes. Restoring a backup in an old format triggers the migration again; a backup without `ctdp.systemProfiles.v1` clears the current systems.
 - AI recognition config (`ctdp.aiRecognitionConfig.v1`) is managed by `ai-recognition.js`; never log or export the API key.
 - Global preferences (floating icon, focus style, dock position, etc.) use flat keys read and written directly with `chrome.storage.local.get/set`; no dedicated API module is needed.
 - Data manager column choices (`ctdp.dataManagerColumns.v1`) are a per-browser UI preference and are intentionally not part of full backup.
@@ -183,16 +196,17 @@ The background worker owns system identification:
 
 ### DOM Structure Note
 
-- `.ctdp-smartfocus` and `.ctdp-root` are siblings mounted under `<html>`.
-- When styling state that affects `.ctdp-smartfocus`, target it through `html[data-attr] .ctdp-smartfocus`, not `.ctdp-root .ctdp-smartfocus`.
+- The panel (`.ctdp-root`) and the floating fill UI each live in their own closed shadow root on a `<ctdp-host data-ctdp-host="panel|smartfill">` element appended to `<html>`. `shadow-mount.js` fetches `src/sidepanel.css` (a web-accessible resource) into each shadow root as a `<style>` and keeps the host hidden until it loads; `:host { all: initial }` blocks inherited page styles.
+- Manifest-injected CSS is limited to `src/page-focus.css`, which styles the page's own focused inputs (`[data-ctdp-smartfocus-target]`, `html[data-ctdp-focus-style]`). Never add plugin UI rules to it, and never use `html`/`body`/`:root` selectors in `sidepanel.css` (they cannot match inside a shadow root).
+- Document-level event targets are retargeted to the host, so detect own UI with `isOwnUiNode` / the host element rather than `closest(".ctdp-root")`.
 
 ### Controller Dependency Injection
 
 - Controllers receive dependencies through an `options` object instead of direct imports to keep modules testable.
+- Test panel and smart-fill behaviour by clicking and reading the DOM through `tests/helpers/panel-harness.mjs` (`tests/panel-dom.test.mjs`, `tests/smartfill-dom.test.mjs`), not by matching source text with regular expressions. Keep source-regex tests for wiring or CSS that a DOM test cannot observe. Create events with the element's own window (`node.ownerDocument.defaultView`) and use the injected `document`, never the global one.
 
 ## Icon Workflow
 
-- The data manager page uses `naive-icons` components through the name map in `extension/src-ts/pages/data-manager/components/icon.tsx`; the Lucide rules below cover content scripts and the other extension pages.
 - All Lucide icons must be stored as standalone files under `extension/assets/icons/lucide/`.
 - Do not inline Lucide SVG markup into source files; reference local icon files through the icon asset map instead.
 - When adding a new icon, download it from the official Lucide source and keep the local filename aligned with the Lucide icon name.

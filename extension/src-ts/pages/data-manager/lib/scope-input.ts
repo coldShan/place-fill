@@ -1,31 +1,17 @@
 import {
   buildSystemScope,
   classifyHost,
-  encodeHostname,
+  decideScope,
   getFallbackScope,
   parseScopeKey,
+  readPageInfo,
   type SystemProfile
 } from "../../../shared/system-scope";
 import { normalizeScopeKey, type ScopeSummary } from "../page-model";
 
 /**
- * System owning a typed host: non-local hosts by hostname (unique across systems), local hosts by
- * hostname + port. Only an unambiguous owner is used; otherwise the host's fallback scope applies.
- */
-function findOwningSystem(systems: SystemProfile[], hostname: string, port: string): SystemProfile | null {
-  const local = classifyHost(hostname) === "local";
-  const encoded = encodeHostname(hostname);
-  const owners = systems.filter(function (system) {
-    return system.environments.some(function (environment) {
-      return encodeHostname(environment.hostname) === encoded && (!local || (environment.port || "") === port);
-    });
-  });
-  return owners.length === 1 ? (owners[0] as SystemProfile) : null;
-}
-
-/**
- * Turns a typed hostname or pasted url into the scope pages on that host resolve to: the owning
- * `system:<id>` when a system covers the host, otherwise the fallback `host:` scope.
+ * Turns a typed hostname or pasted url into the scope that page resolves to: its `system:<id>`, or the
+ * fallback `host:` scope when no system (or more than one) matches.
  */
 export function parseScopeInput(
   input: string,
@@ -44,8 +30,9 @@ export function parseScopeInput(
   if (!url || !hostname || (!hostname.includes(".") && classifyHost(hostname) !== "local")) {
     return { scope: "", error: "请输入有效的域名，例如 test.example.com" };
   }
-  const owner = findOwningSystem(systems, hostname, url.port);
-  const scope = owner ? buildSystemScope(owner.id) : getFallbackScope({ protocol: url.protocol, hostname, port: url.port });
+  const info = readPageInfo(url);
+  const decision = decideScope({ systems, info, marker: null });
+  const scope = decision.action === "use" ? buildSystemScope(decision.systemId) : getFallbackScope(info);
   if (scope === normalizeScopeKey(currentScope)) return { scope: "", error: "不能复制到当前站点" };
   return { scope, error: "" };
 }

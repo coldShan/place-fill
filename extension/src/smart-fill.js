@@ -52,13 +52,15 @@
     },
     {
       fieldKey: "bankCard",
-      exact: ["bankcard", "bankcardno", "cardno", "cardnumber", "debitcard", "yinhangkahao", "yhk", "yhkh"],
-      patterns: [/银行卡/u, /卡号/u, /bank\s*card/i, /\bcard\s*(?:no|number)?\b/i]
+      exact: ["bankcard", "bankcardno", "cardno", "cardnumber", "debitcard", "yinhangkahao", "yhk", "yhkh", "bankaccount", "bankaccountno", "bankaccountnumber", "bankacct", "bankacctno", "yinhangzhanghao", "yhzh", "kaihuzhanghao", "khzh"],
+      patterns: [/银行卡/u, /卡号/u, /银行账[号户]/u, /开户账[号户]/u, /对公账[号户]/u, /收款账[号户]/u, /bank\s*card/i, /bank[\s_-]*(?:account|acct)/i, /\bcard\s*(?:no|number)?\b/i]
     },
     {
       fieldKey: "account",
       exact: ["account", "accountname", "accountno", "accountnumber", "loginaccount", "loginname", "userid", "useraccount", "username", "zhanghao", "zh"],
-      patterns: [/账号/u, /账户/u, /登录账号/u, /\baccount\b/i, /\buser[\s_-]*name\b/i, /\blogin[\s_-]*(?:account|name|id)?\b/i]
+      patterns: [/账号/u, /账户/u, /登录账号/u, /用户名/u, /\baccount\b/i, /\buser[\s_-]*name\b/i, /\blogin[\s_-]*(?:account|name|id)?\b/i],
+      // 银行、开户、收款语境下的“账号”是银行账号，交给 bankCard
+      excludes: [/银行|开户|对公|收款|bank/i]
     },
     {
       fieldKey: "mobile",
@@ -334,12 +336,35 @@
     return Array.from(doc.querySelectorAll('input, textarea, [contenteditable], [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]')).filter(isEditableCandidate);
   }
 
+  // 同一轮同步计算里（识别、指纹、autocomplete）会多次读取同一字段的快照；
+  // 结果按元素缓存到当前任务结束，避免重复扫描整页
+  let offlineFieldCache = null;
+
+  function getOfflineFieldCache() {
+    if (offlineFieldCache) return offlineFieldCache;
+    offlineFieldCache = new Map();
+    const clear = function () {
+      offlineFieldCache = null;
+    };
+    if (typeof queueMicrotask === "function") queueMicrotask(clear);
+    else Promise.resolve().then(clear);
+    return offlineFieldCache;
+  }
+
   function getOfflineFormField(element, env) {
     if (!offlineFormSnapshotApi || typeof offlineFormSnapshotApi.buildOfflineFormFieldSnapshot !== "function") return null;
-    return offlineFormSnapshotApi.buildOfflineFormFieldSnapshot(element, {
-      document: getEnvDocument(env),
-      includeDisabledReadonly: !!(env && env.includeDisabledReadonly)
+    if (!element || typeof element !== "object") return null;
+    const doc = getEnvDocument(env);
+    const includeDisabledReadonly = !!(env && env.includeDisabledReadonly);
+    const cache = getOfflineFieldCache();
+    const cached = cache.get(element);
+    if (cached && cached.doc === doc && cached.includeDisabledReadonly === includeDisabledReadonly) return cached.field;
+    const field = offlineFormSnapshotApi.buildOfflineFormFieldSnapshot(element, {
+      document: doc,
+      includeDisabledReadonly: includeDisabledReadonly
     });
+    cache.set(element, { doc: doc, field: field, includeDisabledReadonly: includeDisabledReadonly });
+    return field;
   }
 
   function getLabelTexts(element) {
@@ -398,6 +423,9 @@
     let bestScore = 0;
     hintGroups.forEach(function (group) {
       group.values.forEach(function (hint) {
+        if (Array.isArray(matcher.excludes) && matcher.excludes.some(function (pattern) {
+          return pattern.test(String(hint || ""));
+        })) return;
         const normalizedHint = normalizeText(hint);
         if (normalizedHint && matcher.exact.includes(normalizedHint)) {
           bestScore = Math.max(bestScore, group.weight + 20);
@@ -711,11 +739,6 @@
     return fieldMetaApi.getFieldIconName(fieldKey) || "id-card";
   }
 
-  function getSmartFillMenuFieldKeys(primaryFieldKey) {
-    void primaryFieldKey;
-    return [];
-  }
-
   if (typeof chrome !== "undefined" && chrome.storage && chrome.storage.onChanged) {
     chrome.storage.onChanged.addListener(function (changes, areaName) {
       if (areaName !== "local" || !changes || !Object.prototype.hasOwnProperty.call(changes, STORAGE_KEY)) return;
@@ -734,7 +757,6 @@
     formatSmartFillButtonLabel,
     getFieldIconName,
     getFieldFingerprint,
-    getSmartFillMenuFieldKeys,
     getSupportedFieldKeys,
     inferFieldKeyForSmartFill,
     inferLocalFieldKeyForSmartFill,

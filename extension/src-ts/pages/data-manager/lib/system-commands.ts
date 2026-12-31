@@ -35,9 +35,6 @@ export function createSystemCommands(send: RuntimeMessageSender) {
     },
     remove(id: string, targetScope: string): Promise<SystemCommandResult> {
       return run({ type: "delete-system", id, targetScope }, "删除失败，请重试");
-    },
-    dismiss(systemId: string): Promise<SystemCommandResult> {
-      return run({ type: "dismiss-anomalies", systemId }, "操作失败，请重试");
     }
   };
 }

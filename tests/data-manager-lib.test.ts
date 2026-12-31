@@ -25,6 +25,7 @@ import {
   buildSystemFromDraft,
   countAnnotationsBySystem,
   createSystemDraft,
+  formatEnvironment,
   getDeleteTargets,
   getSystemRouteParam,
   getSystemStatus,
@@ -130,7 +131,7 @@ test("generateRandomProfile fills every field through the generators api", () =>
 
 test("parseScopeInput turns hostnames or full urls into host scopes and rejects the current site", () => {
   assert.deepEqual(parseScopeInput(" Test.Example.com ", "host:example.com"), { scope: "host:test.example.com", error: "" });
-  assert.deepEqual(parseScopeInput("https://staging.example.com:8443/login?x=1", "host:example.com"), { scope: "host:staging.example.com", error: "" });
+  assert.deepEqual(parseScopeInput("https://staging.example.com:8443/login?x=1", "host:example.com"), { scope: "host:staging.example.com:8443", error: "" });
   assert.deepEqual(parseScopeInput("uat.example.com/path", "host:example.com"), { scope: "host:uat.example.com", error: "" });
   assert.equal(parseScopeInput("example.com", "host:example.com").error, "不能复制到当前站点");
   assert.notEqual(parseScopeInput("", "host:example.com").error, "");
@@ -159,9 +160,7 @@ function ownerSystem(id: string, name: string, hostname: string, port: string): 
   return {
     id,
     name,
-    titles: [],
-    environments: [{ id: id + "-e", hostname, port, query: {}, lastPath: "", autoAdded: false, createdAt: 1 }],
-    anomalies: [],
+    environments: [{ id: id + "-e", hostname, port, query: {}, lastPath: "", createdAt: 1 }],
     createdAt: 1,
     updatedAt: 1
   };
@@ -172,7 +171,7 @@ test("parseScopeInput maps a host owned by a system to that system's scope", () 
   const dev = ownerSystem("dev", "开发", "localhost", "5173");
   const systems = [crm, dev];
   assert.deepEqual(parseScopeInput("https://crm.example.com/login", "host:example.com", systems), { scope: "system:crm", error: "" });
-  assert.deepEqual(parseScopeInput("CRM.example.com:8443", "host:example.com", systems), { scope: "system:crm", error: "" });
+  assert.deepEqual(parseScopeInput("CRM.example.com:8443", "host:example.com", systems), { scope: "host:crm.example.com:8443", error: "" });
   assert.deepEqual(parseScopeInput("localhost:5173", "host:example.com", systems), { scope: "system:dev", error: "" });
   assert.deepEqual(parseScopeInput("localhost:5174", "host:example.com", systems), { scope: "host:localhost:5174", error: "" });
   assert.deepEqual(parseScopeInput("other.example.com", "host:example.com", systems), { scope: "host:other.example.com", error: "" });
@@ -253,12 +252,10 @@ function makeSystem(patch: Partial<SystemProfile> = {}): SystemProfile {
   return {
     id: "sys-1",
     name: "客户管理",
-    titles: ["客户管理"],
     environments: [
-      { id: "e1", hostname: "localhost", port: "5173", query: { tenant: "a" }, lastPath: "", autoAdded: false, createdAt: 1 },
-      { id: "e2", hostname: "crm.example.com", port: "", query: {}, lastPath: "login", autoAdded: true, createdAt: 2 }
+      { id: "e1", hostname: "localhost", port: "5173", query: { tenant: "a" }, lastPath: "", createdAt: 1 },
+      { id: "e2", hostname: "crm.example.com", port: "", query: {}, lastPath: "login", createdAt: 2 }
     ],
-    anomalies: [],
     createdAt: 1,
     updatedAt: 2,
     ...patch
@@ -276,23 +273,28 @@ test("formatScopeLabel renders system names, hosts, legacy groups and local file
   assert.equal(formatScopeLabel("example.com", systems), "example.com");
 });
 
-test("getSystemStatus prefers anomaly, then the stored scope toggle", () => {
+test("getSystemStatus follows the stored scope toggle", () => {
   const system = makeSystem();
   assert.equal(getSystemStatus(system, { "system:sys-1": true }), "enabled");
   assert.equal(getSystemStatus(system, { "system:sys-1": false }), "disabled");
   assert.equal(getSystemStatus(system, {}), "disabled");
-  const flagged = makeSystem({ anomalies: [{ titleSystemId: "x", url: "https://a.com/p", at: 1 }] });
-  assert.equal(getSystemStatus(flagged, { "system:sys-1": true }), "anomaly");
 });
 
-test("matchesSystemQuery searches names, title keywords and hostnames", () => {
-  const system = makeSystem({ name: "客户管理系统", titles: ["CRM 控制台"] });
+test("matchesSystemQuery searches names and environment fields", () => {
+  const system = makeSystem({ name: "客户管理系统" });
   assert.equal(matchesSystemQuery(system, ""), true);
   assert.equal(matchesSystemQuery(system, "客户"), true);
-  assert.equal(matchesSystemQuery(system, "crm 控制"), true);
+  assert.equal(matchesSystemQuery(system, "tenant=a"), true);
+  assert.equal(matchesSystemQuery(system, "login"), true);
   assert.equal(matchesSystemQuery(system, "CRM.EXAMPLE"), true);
   assert.equal(matchesSystemQuery(system, "localhost 客户"), true);
   assert.equal(matchesSystemQuery(system, "订单"), false);
+});
+
+test("formatEnvironment shows every identifying field", () => {
+  const [local, remote] = makeSystem().environments;
+  assert.equal(formatEnvironment(local!), "localhost:5173?tenant=a");
+  assert.equal(formatEnvironment(remote!), "crm.example.com/…/login");
 });
 
 test("countAnnotationsBySystem counts override keys under each system scope", () => {
@@ -313,15 +315,15 @@ test("countAnnotationsBySystem counts override keys under each system scope", ()
 test("getDeleteTargets lists de-duplicated fallback scopes per environment", () => {
   const system = makeSystem({
     environments: [
-      { id: "e1", hostname: "localhost", port: "5173", query: {}, lastPath: "", autoAdded: false, createdAt: 1 },
-      { id: "e2", hostname: "localhost", port: "5173", query: { a: "1" }, lastPath: "", autoAdded: false, createdAt: 1 },
-      { id: "e3", hostname: "crm.example.com", port: "8443", query: {}, lastPath: "", autoAdded: true, createdAt: 1 },
-      { id: "e4", hostname: "localhost", port: "5174", query: {}, lastPath: "", autoAdded: false, createdAt: 1 }
+      { id: "e1", hostname: "localhost", port: "5173", query: {}, lastPath: "", createdAt: 1 },
+      { id: "e2", hostname: "localhost", port: "5173", query: { a: "1" }, lastPath: "", createdAt: 1 },
+      { id: "e3", hostname: "crm.example.com", port: "8443", query: {}, lastPath: "", createdAt: 1 },
+      { id: "e4", hostname: "localhost", port: "5174", query: {}, lastPath: "", createdAt: 1 }
     ]
   });
   assert.deepEqual(getDeleteTargets(system), [
     { scope: "host:localhost:5173", label: "localhost:5173" },
-    { scope: "host:crm.example.com", label: "crm.example.com" },
+    { scope: "host:crm.example.com:8443", label: "crm.example.com:8443" },
     { scope: "host:localhost:5174", label: "localhost:5174" }
   ]);
   assert.deepEqual(getDeleteTargets(makeSystem({ environments: [] })), [{ scope: "file:local", label: "本地文件" }]);
@@ -334,14 +336,19 @@ function draftOf(patch: Partial<SystemDraft> = {}): SystemDraft {
 test("createSystemDraft expands environments into editable rows", () => {
   const draft = createSystemDraft(makeSystem());
   assert.equal(draft.name, "客户管理");
-  assert.deepEqual(draft.titles, ["客户管理"]);
   assert.deepEqual(draft.environments[0]?.query, [{ key: "tenant", value: "a" }]);
-  assert.equal(draft.environments[1]?.autoAdded, true);
   assert.equal(draft.environments[1]?.lastPath, "login");
   const blank = createSystemDraft(null);
   assert.equal(blank.name, "");
   assert.equal(blank.environments.length, 1);
   assert.equal(blank.environments[0]?.hostname, "");
+  // Registering from a page prefills its host and port; the name is always left to the user.
+  const registering = createSystemDraft(null, "host:192.168.1.10:8080");
+  assert.equal(registering.name, "");
+  assert.equal(registering.environments[0]?.hostname, "192.168.1.10");
+  assert.equal(registering.environments[0]?.port, "8080");
+  assert.equal(validateSystemDraft(registering), "请填写系统名称");
+  assert.equal(createSystemDraft(null, "system:sys-1").environments[0]?.hostname, "");
 });
 
 test("validateSystemDraft requires a name and well-formed environments", () => {
@@ -357,32 +364,26 @@ test("validateSystemDraft requires a name and well-formed environments", () => {
     validateSystemDraft(draftOf({ environments: [{ ...base, query: [{ key: "a", value: "1" }, { key: "a", value: "2" }] }] })),
     /重复/
   );
-  assert.match(validateSystemDraft(draftOf({ titles: ["Vite App"] })), /通用标题/);
-  assert.equal(validateSystemDraft(draftOf({ titles: ["", " "], environments: [{ ...base, query: [{ key: "", value: "" }] }] })), "");
+  assert.equal(validateSystemDraft(draftOf({ environments: [{ ...base, query: [{ key: "", value: "" }] }] })), "");
 });
 
 test("buildSystemFromDraft normalizes the draft and preserves identity of an existing system", () => {
-  const existing = makeSystem({ anomalies: [{ titleSystemId: "x", url: "https://a.com/p", at: 5 }] });
+  const existing = makeSystem();
   const draft = createSystemDraft(existing);
   draft.name = "  新名称 ";
-  draft.titles = [" 客户 ", "", "客户"];
   draft.environments[0] = { ...draft.environments[0]!, hostname: " LocalHost ", port: " 5174 ", query: [{ key: " tenant ", value: "b" }, { key: "", value: "" }] };
-  draft.environments.push({ id: "", hostname: "new.example.com", port: "", lastPath: " /form ", query: [], autoAdded: false, createdAt: 0 });
+  draft.environments.push({ id: "", hostname: "new.example.com", port: "", lastPath: " /form ", query: [], createdAt: 0 });
   let counter = 0;
   const built = buildSystemFromDraft(draft, existing, { createId: function () { counter += 1; return "id-" + counter; }, now: function () { return 99; } });
   assert.equal(built.id, "sys-1");
   assert.equal(built.name, "新名称");
-  assert.deepEqual(built.titles, ["客户"]);
-  assert.deepEqual(built.anomalies, existing.anomalies);
   assert.equal(built.createdAt, 1);
-  assert.deepEqual(built.environments[0], { id: "e1", hostname: "localhost", port: "5174", query: { tenant: "b" }, lastPath: "", autoAdded: false, createdAt: 1 });
-  assert.equal(built.environments[1]?.autoAdded, true);
-  assert.deepEqual(built.environments[2], { id: "id-1", hostname: "new.example.com", port: "", query: {}, lastPath: "form", autoAdded: false, createdAt: 99 });
+  assert.deepEqual(built.environments[0], { id: "e1", hostname: "localhost", port: "5174", query: { tenant: "b" }, lastPath: "", createdAt: 1 });
+  assert.deepEqual(built.environments[2], { id: "id-1", hostname: "new.example.com", port: "", query: {}, lastPath: "form", createdAt: 99 });
 
   const created = buildSystemFromDraft(createSystemDraft(null), null, { createId: function () { return "fresh"; }, now: function () { return 7; } });
   assert.equal(created.id, "fresh");
   assert.equal(created.createdAt, 7);
-  assert.deepEqual(created.anomalies, []);
 });
 
 test("isSameSystemDraft ignores blank rows and surrounding whitespace", () => {
@@ -390,9 +391,9 @@ test("isSameSystemDraft ignores blank rows and surrounding whitespace", () => {
   assert.equal(isSameSystemDraft(draft, createSystemDraft(makeSystem())), true);
   const padded = createSystemDraft(makeSystem());
   padded.name = " 客户管理 ";
-  padded.titles = ["客户管理", " "];
+  padded.environments[0]!.query.push({ key: " ", value: "" });
   assert.equal(isSameSystemDraft(draft, padded), true);
-  padded.titles = ["客户管理", "另一个"];
+  padded.environments[0]!.port = "5174";
   assert.equal(isSameSystemDraft(draft, padded), false);
 });
 
@@ -407,26 +408,24 @@ test("getSystemRouteParam keeps the system param while a system drawer is open o
 
 test("createSystemCommands sends registry edits as background messages and normalizes replies", async () => {
   const sent: Record<string, unknown>[] = [];
-  const replies: unknown[] = [{ ok: true }, { ok: false, message: "a.com 已属于系统「A」" }, null, { ok: true }];
+  const replies: unknown[] = [{ ok: true }, { ok: false, message: "a.com 已属于系统「A」" }, null];
   const commands = createSystemCommands(function (message) {
     sent.push(message);
     return Promise.resolve(replies.shift());
   });
-  const target: SystemProfile = { id: "s1", name: "A", titles: [], environments: [], anomalies: [], createdAt: 1, updatedAt: 1 };
+  const target: SystemProfile = { id: "s1", name: "A", environments: [], createdAt: 1, updatedAt: 1 };
 
   assert.deepEqual(await commands.save(target), { ok: true });
   assert.deepEqual(await commands.save(target), { ok: false, message: "a.com 已属于系统「A」" });
   assert.deepEqual(await commands.remove("s1", "host:a.com"), { ok: false, message: "删除失败，请重试" });
-  assert.deepEqual(await commands.dismiss("s1"), { ok: true });
   assert.deepEqual(sent, [
     { type: "save-system", system: target },
     { type: "save-system", system: target },
-    { type: "delete-system", id: "s1", targetScope: "host:a.com" },
-    { type: "dismiss-anomalies", systemId: "s1" }
+    { type: "delete-system", id: "s1", targetScope: "host:a.com" }
   ]);
 
   const failing = createSystemCommands(function () {
     return Promise.reject(new Error("offline"));
   });
-  assert.deepEqual(await failing.dismiss("s1"), { ok: false, message: "操作失败，请重试" });
+  assert.deepEqual(await failing.save(target), { ok: false, message: "保存失败，请重试" });
 });

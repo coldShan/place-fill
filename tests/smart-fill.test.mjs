@@ -12,7 +12,6 @@ const {
   formatSmartFillButtonLabel,
   getFieldFingerprint,
   getFieldIconName,
-  getSmartFillMenuFieldKeys,
   getSupportedFieldKeys,
   inferFieldKeyForSmartFill,
   inferLocalFieldKeyForSmartFill,
@@ -115,6 +114,17 @@ test("smart fill infers phone, id card, name, bank card and credit code from com
   assert.equal(inferFieldKeyForSmartFill(createElement({ name: "loginAccount" })), "account");
   assert.equal(inferFieldKeyForSmartFill(createElement({ name: "unifiedSocialCreditCode" })), "creditCode");
   assert.equal(inferFieldKeyForSmartFill(createElement({ placeholder: "请输入邮政编码" })), "postalCode");
+});
+
+test("smart fill treats bank account wording as bank card, not login account", () => {
+  assert.equal(inferFieldKeyForSmartFill(createElement({ placeholder: "请输入银行账号" })), "bankCard");
+  assert.equal(inferFieldKeyForSmartFill(createElement({ ariaLabel: "开户账号" })), "bankCard");
+  assert.equal(inferFieldKeyForSmartFill(createElement({ ariaLabel: "对公账户" })), "bankCard");
+  assert.equal(inferFieldKeyForSmartFill(createElement({ ariaLabel: "收款账号" })), "bankCard");
+  assert.equal(inferFieldKeyForSmartFill(createElement({ name: "bank_account_no" })), "bankCard");
+  assert.equal(inferFieldKeyForSmartFill(createElement({ name: "accountNo", labels: [{ textContent: "银行账号" }] })), "bankCard");
+  assert.equal(inferFieldKeyForSmartFill(createElement({ placeholder: "请输入登录账号" })), "account");
+  assert.equal(inferFieldKeyForSmartFill(createElement({ placeholder: "请输入用户名" })), "account");
 });
 
 test("smart fill uses autocomplete hints before generic text matches", () => {
@@ -330,16 +340,9 @@ test("smart fill exposes field icon mapping for all supported field types", () =
   );
 });
 
-test("smart fill menu does not expose alternate field actions", () => {
-  assert.deepEqual(getSmartFillMenuFieldKeys("mobile"), []);
-  assert.deepEqual(getSmartFillMenuFieldKeys("idNumber"), []);
-  assert.deepEqual(getSmartFillMenuFieldKeys("companyName"), []);
-});
-
 test("smart fill exposes supported field keys for menu creation", () => {
   assert.deepEqual(getSupportedFieldKeys(), getFieldKeys());
   assert.deepEqual(getSupportedFieldKeys(["companyName", "mobile", "unknown"]), getFieldKeys());
-  assert.deepEqual(getSmartFillMenuFieldKeys("companyName"), []);
 });
 
 test("manual smart fill override takes precedence over heuristic inference", async () => {

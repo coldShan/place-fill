@@ -247,8 +247,14 @@ button:focus-visible,
   box-shadow: 0 4px 0 var(--dm-accent-strong);
 }
 
-.dm-tab-dot {
+/* 选中态圆点，纯装饰，不进入无障碍名称 */
+.dm-tab::before {
+  content: "○" / "";
   font-size: 10px;
+}
+
+.dm-tab[aria-selected="true"]::before {
+  content: "●" / "";
 }
 
 .dm-tab-count {
@@ -917,14 +923,12 @@ button:focus-visible,
   height: 14px;
 }
 
-.dm-row-field,
 .dm-query-row {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.dm-row-field > :first-child,
 .dm-query-row > :first-child,
 .dm-query-row > :nth-child(3) {
   flex: 1 1 auto;
@@ -999,45 +1003,6 @@ button:focus-visible,
   color: var(--dm-accent-strong);
   border-color: #a6e8e1;
   background: var(--dm-accent-soft);
-}
-
-.dm-anomaly-banner {
-  margin-top: 0;
-}
-
-.dm-anomaly-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 0;
-  margin: 10px 0 0;
-  list-style: none;
-}
-
-.dm-anomaly-item {
-  display: grid;
-  gap: 2px;
-  padding: 10px 14px;
-  border-radius: var(--dm-radius-sm);
-  background: var(--dm-paper-muted);
-}
-
-.dm-anomaly-title {
-  font-weight: 800;
-}
-
-.dm-anomaly-url {
-  overflow: hidden;
-  color: var(--dm-ink-2);
-  font-family: var(--dm-font-mono);
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.dm-anomaly-time {
-  color: var(--dm-ink-3);
-  font-size: 12px;
 }
 
 /* ── Empty state（库 Card dashed） ───────── */
@@ -1116,7 +1081,7 @@ button:focus-visible,
   gap: 12px;
 }
 
-.dm-site-picker .dm-search {
+.dm-search.is-block {
   width: 100%;
 }
 
@@ -1249,7 +1214,7 @@ button:focus-visible,
   }
 
   .dm-toolbar-hint,
-  .dm-tab-dot {
+  .dm-tab::before {
     display: none;
   }
 }
