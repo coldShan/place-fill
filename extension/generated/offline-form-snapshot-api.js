@@ -4,7 +4,11 @@ var ChromeTestDataOfflineFormSnapshotBundle = (function() {
   const MAX_TEXT_LENGTH = 60;
   const MAX_CONTEXT_TEXT_LENGTH = 160;
   const MAX_ANCESTOR_LABEL_DEPTH = 8;
+  const MAX_CELL_LABEL_LENGTH = 30;
+  const MAX_CELL_CONTROL_COUNT = 3;
   const CANDIDATE_SELECTOR = 'input, textarea, select, [contenteditable], [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]';
+  const CELL_CONTROL_SELECTOR = 'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]), textarea, select, [contenteditable]';
+  const COMPONENT_TABLE_SELECTOR = '.el-table, .ant-table, .vxe-table, [role="grid"]';
   const UNSUPPORTED_INPUT_TYPES = /* @__PURE__ */ new Set([
     "button",
     "checkbox",
@@ -128,13 +132,61 @@ var ChromeTestDataOfflineFormSnapshotBundle = (function() {
     const heading = typeof section.querySelector === "function" ? section.querySelector('h1, h2, h3, h4, h5, h6, [role="heading"]') : null;
     return uniqueTexts([getText(heading)]);
   }
+  function getCellLabelText(cell) {
+    const text = getText(cell, MAX_CELL_LABEL_LENGTH + 1);
+    return text.length <= MAX_CELL_LABEL_LENGTH && /[\p{L}\p{N}]/u.test(text) ? text : "";
+  }
+  function getSpan(cell, name) {
+    const span = Number(cell.getAttribute(name));
+    return Number.isInteger(span) && span > 1 ? span : 1;
+  }
+  function isHeaderRow(row) {
+    const cells = Array.from(row.children);
+    return cells.length > 1 && cells.every(function(cell) {
+      return cell.tagName.toLowerCase() === "th";
+    });
+  }
+  function findColumnHeaderText(cell, headerRow, table) {
+    if (Array.from(table.querySelectorAll("[rowspan]")).some(function(item) {
+      return getSpan(item, "rowspan") > 1;
+    })) return "";
+    let column = 0;
+    for (let node = cell.previousElementSibling; node; node = node.previousElementSibling) column += getSpan(node, "colspan");
+    for (const header of Array.from(headerRow.children)) {
+      column -= getSpan(header, "colspan");
+      if (column < 0) return getCellLabelText(header);
+    }
+    return "";
+  }
+  function findRowLabelText(cell) {
+    if (cell.querySelectorAll(CELL_CONTROL_SELECTOR).length > MAX_CELL_CONTROL_COUNT) return "";
+    for (let node = cell.previousElementSibling; node; node = node.previousElementSibling) {
+      if (node.querySelector(CELL_CONTROL_SELECTOR)) return "";
+      if (/[\p{L}\p{N}]/u.test(getText(node))) return getCellLabelText(node);
+    }
+    return "";
+  }
   function findTableHeaders(element) {
     const cell = typeof element.closest === "function" ? element.closest("td, th") : null;
-    const row = cell && cell.parentElement;
-    if (!row || typeof row.querySelectorAll !== "function") return [];
-    return uniqueTexts(Array.from(row.querySelectorAll("th")).map(function(header) {
-      return getText(header);
-    }));
+    const row = cell?.parentElement;
+    const table = cell?.closest("table");
+    if (!cell || !row || !table) return [];
+    const headRows = table.querySelectorAll(":scope > thead > tr");
+    if (headRows.length) {
+      return uniqueTexts([headRows.length === 1 ? findColumnHeaderText(cell, headRows[0], table) : ""]);
+    }
+    const componentTable = table.closest(COMPONENT_TABLE_SELECTOR);
+    if (componentTable) {
+      const columnClass = Array.from(cell.classList).find(function(name) {
+        return /^el-table_\d+_column_\d+$/.test(name);
+      });
+      return uniqueTexts([columnClass ? getCellLabelText(componentTable.querySelector("th." + columnClass)) : ""]);
+    }
+    const firstRow = table.querySelector(":scope > tbody > tr, :scope > tr");
+    if (firstRow && firstRow !== row && isHeaderRow(firstRow)) {
+      return uniqueTexts([findColumnHeaderText(cell, firstRow, table)]);
+    }
+    return uniqueTexts([findRowLabelText(cell)]);
   }
   function readFingerprintAttributes(element) {
     const tag = String(element.tagName || "").toLowerCase();

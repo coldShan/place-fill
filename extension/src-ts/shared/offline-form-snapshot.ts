@@ -3,7 +3,14 @@ export const MAX_OFFLINE_FORM_FIELD_COUNT = 80;
 const MAX_TEXT_LENGTH = 60;
 const MAX_CONTEXT_TEXT_LENGTH = 160;
 const MAX_ANCESTOR_LABEL_DEPTH = 8;
+// 更长的单元格多半是说明或整块页面内容，不是字段名
+const MAX_CELL_LABEL_LENGTH = 30;
+// 一格里控件更多时，说明表格只是用来排版，左边那格不是它们的字段名
+const MAX_CELL_CONTROL_COUNT = 3;
 const CANDIDATE_SELECTOR = 'input, textarea, select, [contenteditable], [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]';
+// 判断单元格里有没有别的字段时，隐藏域和勾选框不算
+const CELL_CONTROL_SELECTOR = 'input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]), textarea, select, [contenteditable]';
+const COMPONENT_TABLE_SELECTOR = '.el-table, .ant-table, .vxe-table, [role="grid"]';
 const UNSUPPORTED_INPUT_TYPES = new Set([
   "button",
   "checkbox",
@@ -194,13 +201,68 @@ function findSectionHeadings(element: Element): string[] {
   return uniqueTexts([getText(heading)]);
 }
 
+function getCellLabelText(cell: Element | null | undefined): string {
+  const text = getText(cell, MAX_CELL_LABEL_LENGTH + 1);
+  return text.length <= MAX_CELL_LABEL_LENGTH && /[\p{L}\p{N}]/u.test(text) ? text : "";
+}
+
+function getSpan(cell: Element, name: "colspan" | "rowspan"): number {
+  const span = Number(cell.getAttribute(name));
+  return Number.isInteger(span) && span > 1 ? span : 1;
+}
+
+function isHeaderRow(row: Element): boolean {
+  const cells = Array.from(row.children);
+  return cells.length > 1 && cells.every(function (cell) { return cell.tagName.toLowerCase() === "th"; });
+}
+
+// 带列标题的表格：左边那格是数据而不是字段名，只能看列标题
+function findColumnHeaderText(cell: Element, headerRow: Element, table: Element): string {
+  // 有跨行单元格时列号对不上，宁可不认
+  if (Array.from(table.querySelectorAll("[rowspan]")).some(function (item) { return getSpan(item, "rowspan") > 1; })) return "";
+  let column = 0;
+  for (let node = cell.previousElementSibling; node; node = node.previousElementSibling) column += getSpan(node, "colspan");
+  for (const header of Array.from(headerRow.children)) {
+    column -= getSpan(header, "colspan");
+    if (column < 0) return getCellLabelText(header);
+  }
+  return "";
+}
+
+// 左右布局的表单：「法人 | 输入框 | 电话 | 输入框」，取输入框左边最近一格的文字
+function findRowLabelText(cell: Element): string {
+  if (cell.querySelectorAll(CELL_CONTROL_SELECTOR).length > MAX_CELL_CONTROL_COUNT) return "";
+  for (let node = cell.previousElementSibling; node; node = node.previousElementSibling) {
+    if (node.querySelector(CELL_CONTROL_SELECTOR)) return "";
+    // 跳过只放「*」「：」的格子
+    if (/[\p{L}\p{N}]/u.test(getText(node))) return getCellLabelText(node);
+  }
+  return "";
+}
+
 function findTableHeaders(element: Element): string[] {
   const cell = typeof element.closest === "function" ? element.closest("td, th") : null;
-  const row = cell && cell.parentElement;
-  if (!row || typeof row.querySelectorAll !== "function") return [];
-  return uniqueTexts(Array.from(row.querySelectorAll("th")).map(function (header) {
-    return getText(header);
-  }));
+  const row = cell?.parentElement;
+  const table = cell?.closest("table");
+  if (!cell || !row || !table) return [];
+
+  const headRows = table.querySelectorAll(":scope > thead > tr");
+  if (headRows.length) {
+    return uniqueTexts([headRows.length === 1 ? findColumnHeaderText(cell, headRows[0]!, table) : ""]);
+  }
+
+  // 组件库会把表头和表体拆成两个 table；Element UI / Element Plus 同一列的单元格带相同的列 class
+  const componentTable = table.closest(COMPONENT_TABLE_SELECTOR);
+  if (componentTable) {
+    const columnClass = Array.from(cell.classList).find(function (name) { return /^el-table_\d+_column_\d+$/.test(name); });
+    return uniqueTexts([columnClass ? getCellLabelText(componentTable.querySelector("th." + columnClass)) : ""]);
+  }
+
+  const firstRow = table.querySelector(":scope > tbody > tr, :scope > tr");
+  if (firstRow && firstRow !== row && isHeaderRow(firstRow)) {
+    return uniqueTexts([findColumnHeaderText(cell, firstRow, table)]);
+  }
+  return uniqueTexts([findRowLabelText(cell)]);
 }
 
 type FingerprintAttributes = Pick<OfflineFormFieldSnapshot, "ariaLabel" | "autocomplete" | "id" | "labels" | "name" | "placeholder" | "tag" | "type">;

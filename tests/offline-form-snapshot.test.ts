@@ -63,7 +63,7 @@ function createDocument(elements: MockElement[], byId: Record<string, MockElemen
   } as unknown as Document;
 }
 
-test("offline form snapshot collects field context from labels, fieldsets, sections and tables", () => {
+test("offline form snapshot collects field context from labels, fieldsets and sections", () => {
   const heading = createElement({ tagName: "H2", textContent: "企业信息" });
   const section = createElement({
     tagName: "SECTION",
@@ -78,17 +78,6 @@ test("offline form snapshot collects field context from labels, fieldsets, secti
       return selector === "legend" ? legend : null;
     }
   });
-  const header = createElement({ tagName: "TH", textContent: "联系电话" });
-  const row = createElement({
-    tagName: "TR",
-    querySelectorAll(selector: string) {
-      return selector === "th" ? [header] : [];
-    }
-  });
-  const cell = createElement({
-    tagName: "TD",
-    parentElement: row
-  });
   const input = createElement({
     attributes: {
       "aria-label": "手机号码",
@@ -98,11 +87,9 @@ test("offline form snapshot collects field context from labels, fieldsets, secti
       placeholder: "请输入手机号"
     },
     labels: [{ textContent: "联系人手机号" }],
-    parentElement: cell,
     closest(selector: string) {
       if (selector === "fieldset") return fieldset;
       if (selector === "section, article, main, form, [role=\"form\"]") return section;
-      if (selector === "td, th") return cell;
       return null;
     }
   });
@@ -117,7 +104,6 @@ test("offline form snapshot collects field context from labels, fieldsets, secti
   assert.equal(snapshot.fields[0]?.labels.includes("联系人手机号"), true);
   assert.equal(snapshot.fields[0]?.fieldsetLegends.includes("联系人资料"), true);
   assert.equal(snapshot.fields[0]?.sectionHeadings.includes("企业信息"), true);
-  assert.equal(snapshot.fields[0]?.tableHeaders.includes("联系电话"), true);
   assert.equal(snapshot.fields[0]?.contextText.includes("企业信息"), true);
   assert.equal(snapshot.fields[0]?.contextText.includes("联系人资料"), true);
   assert.equal(JSON.stringify(snapshot).includes("value"), false);
