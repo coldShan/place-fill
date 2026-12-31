@@ -1,14 +1,7 @@
-import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
+import type { DialogProps } from "./types";
 
-export function Dialog(props: {
-  title: string;
-  description?: string;
-  wide?: boolean;
-  onClose: () => void;
-  footer?: ComponentChildren;
-  children?: ComponentChildren;
-}) {
+export function Dialog(props: DialogProps) {
   const dialogRef = useRef<HTMLElement>(null);
 
   useEffect(function () {

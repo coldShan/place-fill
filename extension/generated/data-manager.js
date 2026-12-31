@@ -1410,16 +1410,205 @@ function canonicalDraft(draft) {
 function isSameSystemDraft(left, right) {
   return canonicalDraft(left) === canonicalDraft(right);
 }
+function AppShell(props) {
+  return /* @__PURE__ */ u$1("div", { class: "dm-app", children: props.children });
+}
+function Badge(props) {
+  return /* @__PURE__ */ u$1("span", { class: "dm-badge", children: props.children });
+}
+const STATUS_CLASSES = {
+  success: "is-enabled",
+  neutral: "is-disabled"
+};
+function StatusTag(props) {
+  return /* @__PURE__ */ u$1("span", { class: "dm-status " + STATUS_CLASSES[props.tone], children: props.children });
+}
+const LUCIDE_ICONS = {
+  alert: "circle-alert",
+  close: "x",
+  columns: "columns-3",
+  copy: "copy",
+  download: "download",
+  drag: "grip-vertical",
+  edit: "pencil",
+  globe: "globe",
+  history: "refresh-cw",
+  more: "ellipsis",
+  plus: "plus",
+  random: "dices",
+  search: "search",
+  share: "copy-plus",
+  star: "star",
+  system: "building-2",
+  trash: "trash-2",
+  upload: "upload"
+};
 function Icon(props) {
+  const assetName = LUCIDE_ICONS[props.name];
   const iconAssets = typeof window !== "undefined" ? window.ChromeTestDataIconAssets : void 0;
-  const url = iconAssets?.getIconAssetUrl ? iconAssets.getIconAssetUrl(props.name) : "";
+  const url = iconAssets?.getIconAssetUrl ? iconAssets.getIconAssetUrl(assetName) : "";
   return /* @__PURE__ */ u$1(
     "span",
     {
       class: "dm-icon" + (props.class ? " " + props.class : ""),
-      "data-icon": props.name,
+      "data-icon": assetName,
       "aria-hidden": "true",
       style: { "--ctdp-icon-url": 'url("' + url + '")' }
+    }
+  );
+}
+function getLogoUrl() {
+  const iconAssets = window.ChromeTestDataIconAssets;
+  return iconAssets?.getIconAssetUrl ? iconAssets.getIconAssetUrl("app-logo") : "";
+}
+function Brand(props) {
+  return /* @__PURE__ */ u$1("div", { class: "dm-header-brand", children: [
+    /* @__PURE__ */ u$1("img", { class: "dm-header-logo", src: getLogoUrl(), alt: "" }),
+    /* @__PURE__ */ u$1("h1", { class: "dm-header-title", children: props.title }),
+    props.site ? /* @__PURE__ */ u$1(M, { children: [
+      /* @__PURE__ */ u$1("span", { class: "dm-header-divider", "aria-hidden": "true" }),
+      /* @__PURE__ */ u$1("span", { class: "dm-site-chip", title: "当前站点：" + props.site, children: [
+        /* @__PURE__ */ u$1(Icon, { name: "globe" }),
+        /* @__PURE__ */ u$1("span", { class: "dm-site-chip-text", children: props.site })
+      ] })
+    ] }) : null
+  ] });
+}
+function Button(props) {
+  const variant = props.variant || "secondary";
+  const look = variant === "primary" && props.danger ? "danger" : variant;
+  return /* @__PURE__ */ u$1(
+    "button",
+    {
+      type: props.type || "button",
+      form: props.form,
+      class: "dm-" + look + "-btn" + (props.small ? " is-small" : ""),
+      title: props.title,
+      disabled: props.disabled,
+      "data-autofocus": props.autoFocus ? true : void 0,
+      onClick: function() {
+        props.onClick?.();
+      },
+      children: [
+        props.icon ? /* @__PURE__ */ u$1(Icon, { name: props.icon }) : null,
+        props.children
+      ]
+    }
+  );
+}
+function OptionText(props) {
+  return /* @__PURE__ */ u$1(M, { children: [
+    /* @__PURE__ */ u$1("span", { class: "dm-site-option-name", title: props.option.title, children: props.option.label }),
+    props.option.meta ? /* @__PURE__ */ u$1("span", { class: "dm-site-option-meta", children: props.option.meta }) : null
+  ] });
+}
+function CheckboxList(props) {
+  return /* @__PURE__ */ u$1(M, { children: props.options.map(function(option) {
+    const checked = props.selected.includes(option.value);
+    const rowClass = props.compact ? "dm-check-row" + (option.disabled ? " is-locked" : "") : "dm-site-option" + (checked ? " is-checked" : "");
+    return /* @__PURE__ */ u$1("label", { class: rowClass, children: [
+      /* @__PURE__ */ u$1(
+        "input",
+        {
+          type: "checkbox",
+          checked,
+          disabled: option.disabled,
+          onChange: function() {
+            props.onToggle(option.value);
+          }
+        }
+      ),
+      props.compact ? option.label : /* @__PURE__ */ u$1(OptionText, { option })
+    ] }, option.value);
+  }) });
+}
+function RadioList(props) {
+  return /* @__PURE__ */ u$1("div", { class: "dm-radio-list", role: "radiogroup", "aria-label": props.label, children: props.options.map(function(option) {
+    const checked = props.value === option.value;
+    return /* @__PURE__ */ u$1("label", { class: "dm-site-option" + (checked ? " is-checked" : ""), children: [
+      /* @__PURE__ */ u$1(
+        "input",
+        {
+          type: "radio",
+          name: props.name,
+          value: option.value,
+          checked,
+          disabled: option.disabled,
+          onChange: function() {
+            props.onChange(option.value);
+          }
+        }
+      ),
+      /* @__PURE__ */ u$1(OptionText, { option })
+    ] }, option.value);
+  }) });
+}
+function Dialog(props) {
+  const dialogRef = T(null);
+  A(function() {
+    const previousFocus = document.activeElement;
+    const node = dialogRef.current;
+    const focusTarget = node?.querySelector("[data-autofocus]") || node?.querySelector("input, button");
+    focusTarget?.focus();
+    return function() {
+      if (previousFocus && document.contains(previousFocus)) previousFocus.focus();
+    };
+  }, []);
+  return /* @__PURE__ */ u$1(
+    "div",
+    {
+      class: "dm-dialog-layer",
+      onKeyDown: function(event) {
+        if (event.key !== "Escape") return;
+        event.stopPropagation();
+        props.onClose();
+      },
+      children: [
+        /* @__PURE__ */ u$1("button", { type: "button", class: "dm-dialog-backdrop", tabIndex: -1, "aria-label": "关闭", onClick: props.onClose }),
+        /* @__PURE__ */ u$1(
+          "section",
+          {
+            ref: dialogRef,
+            class: "dm-dialog" + (props.wide ? " is-wide" : ""),
+            role: "dialog",
+            "aria-modal": "true",
+            "aria-label": props.title,
+            children: [
+              /* @__PURE__ */ u$1("header", { class: "dm-dialog-head", children: /* @__PURE__ */ u$1("div", { children: [
+                /* @__PURE__ */ u$1("h2", { class: "dm-dialog-title", children: props.title }),
+                props.description ? /* @__PURE__ */ u$1("p", { class: "dm-dialog-desc", children: props.description }) : null
+              ] }) }),
+              props.children ? /* @__PURE__ */ u$1("div", { class: "dm-dialog-body", children: props.children }) : null,
+              props.footer ? /* @__PURE__ */ u$1("footer", { class: "dm-dialog-foot", children: props.footer }) : null
+            ]
+          }
+        )
+      ]
+    }
+  );
+}
+function EmptyState(props) {
+  return /* @__PURE__ */ u$1("section", { class: "dm-empty-state", children: [
+    /* @__PURE__ */ u$1("span", { class: "dm-empty-icon", children: /* @__PURE__ */ u$1(Icon, { name: props.icon }) }),
+    /* @__PURE__ */ u$1("h2", { children: props.title }),
+    /* @__PURE__ */ u$1("p", { children: props.description }),
+    props.children
+  ] });
+}
+function IconButton(props) {
+  return /* @__PURE__ */ u$1(
+    "button",
+    {
+      type: "button",
+      class: "dm-icon-btn" + (props.tone ? " is-" + props.tone : ""),
+      "aria-label": props.label,
+      title: props.label,
+      disabled: props.disabled,
+      onClick: function(event) {
+        event.stopPropagation();
+        props.onClick();
+      },
+      children: /* @__PURE__ */ u$1(Icon, { name: props.icon })
     }
   );
 }
@@ -1486,7 +1675,7 @@ function Popover(props) {
           {
             ref: triggerRef,
             type: "button",
-            class: props.triggerClass || "dm-ghost-btn",
+            class: props.iconOnly ? "dm-icon-btn" : "dm-ghost-btn",
             "aria-label": props.label,
             title: props.label,
             "aria-expanded": open,
@@ -1509,93 +1698,178 @@ function Popover(props) {
     }
   );
 }
+function MoreMenu(props) {
+  return /* @__PURE__ */ u$1(Popover, { label: props.label, iconOnly: true, trigger: /* @__PURE__ */ u$1(Icon, { name: "more" }), children: function(close) {
+    return /* @__PURE__ */ u$1("div", { class: "dm-menu", role: "menu", children: props.items.map(function(item) {
+      return /* @__PURE__ */ u$1(
+        "button",
+        {
+          type: "button",
+          role: "menuitem",
+          class: "dm-menu-item" + (item.danger ? " is-danger" : ""),
+          onClick: function() {
+            close();
+            item.onSelect();
+          },
+          children: [
+            /* @__PURE__ */ u$1(Icon, { name: item.icon }),
+            item.label
+          ]
+        },
+        item.label
+      );
+    }) });
+  } });
+}
+function SearchInput(props) {
+  function renderTrailing() {
+    if (!props.hotkey) return null;
+    if (!props.value) return /* @__PURE__ */ u$1("kbd", { class: "dm-kbd", "aria-hidden": "true", children: props.hotkey });
+    return /* @__PURE__ */ u$1(
+      "button",
+      {
+        type: "button",
+        class: "dm-search-clear",
+        "aria-label": "清空搜索",
+        onClick: function() {
+          props.onChange("");
+        },
+        children: /* @__PURE__ */ u$1(Icon, { name: "close" })
+      }
+    );
+  }
+  return /* @__PURE__ */ u$1("label", { class: "dm-search" + (props.block ? " is-block" : ""), children: [
+    /* @__PURE__ */ u$1(Icon, { name: "search", class: "dm-search-icon" }),
+    /* @__PURE__ */ u$1(
+      "input",
+      {
+        id: props.id,
+        type: "search",
+        class: "dm-search-input",
+        value: props.value,
+        placeholder: props.placeholder,
+        "aria-label": props.label,
+        onInput: function(event) {
+          props.onChange(event.currentTarget.value);
+        },
+        onKeyDown: function(event) {
+          if (event.key !== "Escape" || !props.hotkey || !props.value) return;
+          event.stopPropagation();
+          props.onChange("");
+        }
+      }
+    ),
+    renderTrailing()
+  ] });
+}
+function TextInput(props) {
+  const input = /* @__PURE__ */ u$1(
+    "input",
+    {
+      id: props.id,
+      class: "dm-input" + (props.warning ? " is-warning" : ""),
+      type: "text",
+      inputMode: props.inputMode,
+      maxLength: props.maxLength,
+      value: props.value,
+      placeholder: props.placeholder,
+      "aria-label": props.label,
+      "aria-describedby": props.describedBy,
+      onInput: function(event) {
+        props.onChange(event.currentTarget.value);
+      },
+      onKeyDown: function(event) {
+        if (event.key !== "Enter" || !props.onEnter) return;
+        event.preventDefault();
+        props.onEnter();
+      }
+    }
+  );
+  if (!props.action) return input;
+  const action = props.action;
+  return /* @__PURE__ */ u$1("div", { class: "dm-input-group", children: [
+    input,
+    /* @__PURE__ */ u$1(
+      "button",
+      {
+        type: "button",
+        class: "dm-input-addon",
+        "aria-label": action.label,
+        title: action.label,
+        onClick: function() {
+          action.onClick();
+        },
+        children: /* @__PURE__ */ u$1(Icon, { name: action.icon })
+      }
+    )
+  ] });
+}
+function TextArea(props) {
+  return /* @__PURE__ */ u$1(
+    "textarea",
+    {
+      class: "dm-input dm-textarea",
+      rows: props.rows,
+      maxLength: props.maxLength,
+      value: props.value,
+      placeholder: props.placeholder,
+      onInput: function(event) {
+        props.onChange(event.currentTarget.value);
+      }
+    }
+  );
+}
+const TOAST_DURATION_MS = 2400;
+function useToast() {
+  const [toast, setToast] = d(null);
+  const timerRef = T(null);
+  const showToast = j(function(message, tone = "info") {
+    if (timerRef.current) window.clearTimeout(timerRef.current);
+    setToast({ id: Date.now(), message, tone });
+    timerRef.current = window.setTimeout(function() {
+      setToast(null);
+      timerRef.current = null;
+    }, TOAST_DURATION_MS);
+  }, []);
+  A(function() {
+    return function() {
+      if (timerRef.current) window.clearTimeout(timerRef.current);
+    };
+  }, []);
+  const toastNode = toast ? /* @__PURE__ */ u$1("div", { class: "dm-toast", role: "status", "data-tone": toast.tone, children: toast.message }, toast.id) : null;
+  return { showToast, toastNode };
+}
 function ColumnPicker(props) {
   return /* @__PURE__ */ u$1(
     Popover,
     {
       label: "选择显示的列",
       trigger: /* @__PURE__ */ u$1(M, { children: [
-        /* @__PURE__ */ u$1(Icon, { name: "columns-3" }),
+        /* @__PURE__ */ u$1(Icon, { name: "columns" }),
         "列"
       ] }),
       children: function() {
         return /* @__PURE__ */ u$1("div", { class: "dm-column-picker", children: [
           /* @__PURE__ */ u$1("div", { class: "dm-popover-title", children: "显示的列" }),
-          DISPLAY_FIELD_ORDER.map(function(fieldKey) {
-            const checked = props.columns.includes(fieldKey);
-            const locked = checked && props.columns.length === 1;
-            return /* @__PURE__ */ u$1("label", { class: "dm-check-row" + (locked ? " is-locked" : ""), children: [
-              /* @__PURE__ */ u$1(
-                "input",
-                {
-                  type: "checkbox",
-                  checked,
-                  disabled: locked,
-                  onChange: function() {
-                    props.onChange(toggleColumn(props.columns, fieldKey));
-                  }
-                }
-              ),
-              getFieldLabel(fieldKey)
-            ] }, fieldKey);
-          }),
-          /* @__PURE__ */ u$1("div", { class: "dm-popover-foot", children: /* @__PURE__ */ u$1(
-            "button",
+          /* @__PURE__ */ u$1(
+            CheckboxList,
             {
-              type: "button",
-              class: "dm-link-btn",
-              onClick: function() {
-                props.onChange(props.defaultColumns.slice());
-              },
-              children: "恢复默认"
+              compact: true,
+              options: DISPLAY_FIELD_ORDER.map(function(fieldKey) {
+                const locked = props.columns.length === 1 && props.columns.includes(fieldKey);
+                return { value: fieldKey, label: getFieldLabel(fieldKey), disabled: locked };
+              }),
+              selected: props.columns,
+              onToggle: function(fieldKey) {
+                props.onChange(toggleColumn(props.columns, fieldKey));
+              }
             }
-          ) })
+          ),
+          /* @__PURE__ */ u$1("div", { class: "dm-popover-foot", children: /* @__PURE__ */ u$1(Button, { variant: "link", onClick: function() {
+            props.onChange(props.defaultColumns.slice());
+          }, children: "恢复默认" }) })
         ] });
       }
-    }
-  );
-}
-function Dialog(props) {
-  const dialogRef = T(null);
-  A(function() {
-    const previousFocus = document.activeElement;
-    const node = dialogRef.current;
-    const focusTarget = node?.querySelector("[data-autofocus]") || node?.querySelector("input, button");
-    focusTarget?.focus();
-    return function() {
-      if (previousFocus && document.contains(previousFocus)) previousFocus.focus();
-    };
-  }, []);
-  return /* @__PURE__ */ u$1(
-    "div",
-    {
-      class: "dm-dialog-layer",
-      onKeyDown: function(event) {
-        if (event.key !== "Escape") return;
-        event.stopPropagation();
-        props.onClose();
-      },
-      children: [
-        /* @__PURE__ */ u$1("button", { type: "button", class: "dm-dialog-backdrop", tabIndex: -1, "aria-label": "关闭", onClick: props.onClose }),
-        /* @__PURE__ */ u$1(
-          "section",
-          {
-            ref: dialogRef,
-            class: "dm-dialog" + (props.wide ? " is-wide" : ""),
-            role: "dialog",
-            "aria-modal": "true",
-            "aria-label": props.title,
-            children: [
-              /* @__PURE__ */ u$1("header", { class: "dm-dialog-head", children: /* @__PURE__ */ u$1("div", { children: [
-                /* @__PURE__ */ u$1("h2", { class: "dm-dialog-title", children: props.title }),
-                props.description ? /* @__PURE__ */ u$1("p", { class: "dm-dialog-desc", children: props.description }) : null
-              ] }) }),
-              props.children ? /* @__PURE__ */ u$1("div", { class: "dm-dialog-body", children: props.children }) : null,
-              props.footer ? /* @__PURE__ */ u$1("footer", { class: "dm-dialog-foot", children: props.footer }) : null
-            ]
-          }
-        )
-      ]
     }
   );
 }
@@ -1659,86 +1933,54 @@ function CopyToSitesDialog(props) {
       description: "将写入目标站点的常用数据；目标站点已有相同数据时会跳过。",
       onClose: props.onClose,
       footer: /* @__PURE__ */ u$1(M, { children: [
-        /* @__PURE__ */ u$1("button", { type: "button", class: "dm-secondary-btn", onClick: props.onClose, children: "取消" }),
-        /* @__PURE__ */ u$1(
-          "button",
-          {
-            type: "button",
-            class: "dm-primary-btn",
-            disabled: !selected.length || submitting,
-            onClick: function() {
-              void submit();
-            },
-            children: selected.length ? "复制到 " + selected.length + " 个站点" : "选择目标站点"
-          }
-        )
+        /* @__PURE__ */ u$1(Button, { onClick: props.onClose, children: "取消" }),
+        /* @__PURE__ */ u$1(Button, { variant: "primary", disabled: !selected.length || submitting, onClick: function() {
+          void submit();
+        }, children: selected.length ? "复制到 " + selected.length + " 个站点" : "选择目标站点" })
       ] }),
       children: /* @__PURE__ */ u$1("div", { class: "dm-site-picker", children: [
-        /* @__PURE__ */ u$1("label", { class: "dm-search is-block", children: [
-          /* @__PURE__ */ u$1(Icon, { name: "search", class: "dm-search-icon" }),
-          /* @__PURE__ */ u$1(
-            "input",
-            {
-              type: "search",
-              class: "dm-search-input",
-              value: filter,
-              placeholder: "筛选站点",
-              "aria-label": "筛选站点",
-              onInput: function(event) {
-                setFilter(event.currentTarget.value);
-              }
-            }
-          )
-        ] }),
+        /* @__PURE__ */ u$1(SearchInput, { block: true, value: filter, placeholder: "筛选站点", label: "筛选站点", onChange: setFilter }),
         /* @__PURE__ */ u$1("div", { class: "dm-site-list", role: "group", "aria-label": "目标站点", children: [
           sites === null ? /* @__PURE__ */ u$1("p", { class: "dm-site-empty", children: "正在读取站点…" }) : null,
           sites !== null && !visibleSites.length ? /* @__PURE__ */ u$1("p", { class: "dm-site-empty", children: sites.length ? "没有匹配的站点" : "还没有其他站点的数据，可在下方手动添加。" }) : null,
-          visibleSites.map(function(site) {
-            const checked = selected.includes(site.scope);
-            return /* @__PURE__ */ u$1("label", { class: "dm-site-option" + (checked ? " is-checked" : ""), children: [
-              /* @__PURE__ */ u$1("input", { type: "checkbox", checked, onChange: function() {
-                toggle(site.scope);
-              } }),
-              /* @__PURE__ */ u$1("span", { class: "dm-site-option-name", title: site.scope, children: formatScopeLabel(site.scope, props.systems) }),
-              /* @__PURE__ */ u$1("span", { class: "dm-site-option-meta", children: [
-                "常用 ",
-                site.favorites,
-                " · 记录 ",
-                site.history
-              ] })
-            ] }, site.scope);
-          })
+          visibleSites.length ? /* @__PURE__ */ u$1(
+            CheckboxList,
+            {
+              options: visibleSites.map(function(site) {
+                return {
+                  value: site.scope,
+                  label: formatScopeLabel(site.scope, props.systems),
+                  title: site.scope,
+                  meta: "常用 " + site.favorites + " · 记录 " + site.history
+                };
+              }),
+              selected,
+              onToggle: toggle
+            }
+          ) : null
         ] }),
         /* @__PURE__ */ u$1("div", { class: "dm-form-field", children: [
           /* @__PURE__ */ u$1("span", { class: "dm-form-label", children: "其他站点" }),
           /* @__PURE__ */ u$1("div", { class: "dm-inline-form", children: [
             /* @__PURE__ */ u$1(
-              "input",
+              TextInput,
               {
-                class: "dm-input" + (manualError ? " is-warning" : ""),
-                type: "text",
                 value: manualInput,
                 placeholder: "输入域名或粘贴网址",
-                "aria-label": "输入其他站点",
-                "aria-describedby": manualError ? "dm-manual-site-error" : void 0,
-                onInput: function(event) {
-                  setManualInput(event.currentTarget.value);
+                label: "输入其他站点",
+                warning: !!manualError,
+                describedBy: manualError ? "dm-manual-site-error" : void 0,
+                onChange: function(value) {
+                  setManualInput(value);
                   setManualError("");
                 },
-                onKeyDown: function(event) {
-                  if (event.key !== "Enter") return;
-                  event.preventDefault();
-                  addManualSite();
-                }
+                onEnter: addManualSite
               }
             ),
-            /* @__PURE__ */ u$1("button", { type: "button", class: "dm-secondary-btn", onClick: addManualSite, children: [
-              /* @__PURE__ */ u$1(Icon, { name: "plus" }),
-              "添加"
-            ] })
+            /* @__PURE__ */ u$1(Button, { icon: "plus", onClick: addManualSite, children: "添加" })
           ] }),
           manualError ? /* @__PURE__ */ u$1("span", { id: "dm-manual-site-error", class: "dm-field-warning", children: [
-            /* @__PURE__ */ u$1(Icon, { name: "circle-alert" }),
+            /* @__PURE__ */ u$1(Icon, { name: "alert" }),
             manualError
           ] }) : null
         ] })
@@ -1766,40 +2008,25 @@ function DeleteSystemDialog(props) {
       description: "系统记录将被删除，它的常用数据、生成记录、字段标注和开关会退回到下面选中的站点，之后可继续使用或手动清理。",
       onClose: props.onClose,
       footer: /* @__PURE__ */ u$1(M, { children: [
-        /* @__PURE__ */ u$1("button", { type: "button", class: "dm-secondary-btn", "data-autofocus": true, onClick: props.onClose, children: "取消" }),
-        /* @__PURE__ */ u$1("button", { type: "button", class: "dm-danger-btn", disabled: !selected || submitting, onClick: function() {
+        /* @__PURE__ */ u$1(Button, { autoFocus: true, onClick: props.onClose, children: "取消" }),
+        /* @__PURE__ */ u$1(Button, { variant: "primary", danger: true, disabled: !selected || submitting, onClick: function() {
           void submit();
         }, children: "删除系统" })
       ] }),
-      children: /* @__PURE__ */ u$1("div", { class: "dm-radio-list", role: "radiogroup", "aria-label": "数据退回的站点", children: targets.map(function(target) {
-        const checked = selected === target.scope;
-        return /* @__PURE__ */ u$1("label", { class: "dm-site-option" + (checked ? " is-checked" : ""), children: [
-          /* @__PURE__ */ u$1(
-            "input",
-            {
-              type: "radio",
-              name: "dm-delete-system-target",
-              value: target.scope,
-              checked,
-              onChange: function() {
-                setSelected(target.scope);
-              }
-            }
-          ),
-          /* @__PURE__ */ u$1("span", { class: "dm-site-option-name", title: target.scope, children: target.label }),
-          /* @__PURE__ */ u$1("span", { class: "dm-site-option-meta", children: "退回此站点" })
-        ] }, target.scope);
-      }) })
+      children: /* @__PURE__ */ u$1(
+        RadioList,
+        {
+          label: "数据退回的站点",
+          name: "dm-delete-system-target",
+          options: targets.map(function(target) {
+            return { value: target.scope, label: target.label, title: target.scope, meta: "退回此站点" };
+          }),
+          value: selected,
+          onChange: setSelected
+        }
+      )
     }
   );
-}
-function EmptyState(props) {
-  return /* @__PURE__ */ u$1("section", { class: "dm-empty-state", children: [
-    /* @__PURE__ */ u$1("span", { class: "dm-empty-icon", children: /* @__PURE__ */ u$1(Icon, { name: props.icon }) }),
-    /* @__PURE__ */ u$1("h2", { children: props.title }),
-    /* @__PURE__ */ u$1("p", { children: props.description }),
-    props.children
-  ] });
 }
 function checkWith(validator, message) {
   return function(value, api) {
@@ -1840,35 +2067,18 @@ function generateRandomProfile(api = getGeneratorsApi()) {
     return [fieldKey, generateFieldValue(fieldKey, api)];
   })));
 }
-function IconButton(props) {
-  return /* @__PURE__ */ u$1(
-    "button",
-    {
-      type: "button",
-      class: "dm-icon-btn" + (props.tone ? " is-" + props.tone : ""),
-      "aria-label": props.label,
-      title: props.label,
-      disabled: props.disabled,
-      onClick: function(event) {
-        event.stopPropagation();
-        props.onClick();
-      },
-      children: /* @__PURE__ */ u$1(Icon, { name: props.icon })
-    }
-  );
-}
 function DrawerShell(props) {
   return /* @__PURE__ */ u$1("aside", { class: "dm-drawer", "aria-label": props.eyebrow + "详情", children: [
     /* @__PURE__ */ u$1("header", { class: "dm-drawer-head", children: [
       /* @__PURE__ */ u$1("div", { class: "dm-drawer-heading", children: [
         /* @__PURE__ */ u$1("span", { class: "dm-drawer-eyebrow", children: [
           props.eyebrow,
-          props.badge ? /* @__PURE__ */ u$1("span", { class: "dm-badge", children: props.badge }) : null
+          props.badge ? /* @__PURE__ */ u$1(Badge, { children: props.badge }) : null
         ] }),
         /* @__PURE__ */ u$1("h2", { class: "dm-drawer-title", title: props.title, children: props.title }),
         props.subtitle ? /* @__PURE__ */ u$1("p", { class: "dm-drawer-subtitle", children: props.subtitle }) : null
       ] }),
-      /* @__PURE__ */ u$1(IconButton, { icon: "x", label: "关闭详情", onClick: props.onClose })
+      /* @__PURE__ */ u$1(IconButton, { icon: "close", label: "关闭详情", onClick: props.onClose })
     ] }),
     /* @__PURE__ */ u$1("div", { class: "dm-drawer-body", children: props.children }),
     props.footer ? /* @__PURE__ */ u$1("footer", { class: "dm-drawer-foot", children: props.footer }) : null
@@ -1997,8 +2207,8 @@ function FavoriteEditor(props) {
       footer: /* @__PURE__ */ u$1(M, { children: [
         /* @__PURE__ */ u$1("span", { class: "dm-drawer-foot-hint", children: hasValue ? "⌘/Ctrl + S 保存" : "至少填写一个字段" }),
         /* @__PURE__ */ u$1("span", { class: "dm-drawer-foot-spacer" }),
-        /* @__PURE__ */ u$1("button", { type: "button", class: "dm-secondary-btn", onClick: props.onCancel, children: "取消" }),
-        /* @__PURE__ */ u$1("button", { type: "submit", form: formId, class: "dm-primary-btn", disabled: !hasValue || saving, children: "保存" })
+        /* @__PURE__ */ u$1(Button, { onClick: props.onCancel, children: "取消" }),
+        /* @__PURE__ */ u$1(Button, { variant: "primary", type: "submit", form: formId, disabled: !hasValue || saving, children: "保存" })
       ] }),
       children: /* @__PURE__ */ u$1(
         "form",
@@ -2011,22 +2221,22 @@ function FavoriteEditor(props) {
           },
           children: [
             props.entry && props.liveEntry === null ? /* @__PURE__ */ u$1("div", { class: "dm-banner is-warning", role: "status", children: [
-              /* @__PURE__ */ u$1(Icon, { name: "circle-alert" }),
+              /* @__PURE__ */ u$1(Icon, { name: "alert" }),
               /* @__PURE__ */ u$1("span", { class: "dm-banner-text", children: "这组数据已在其他页面被删除，保存后将重新创建。" })
             ] }) : null,
             props.entry && props.liveEntry && props.liveEntry.updatedAt !== props.entry.updatedAt ? /* @__PURE__ */ u$1("div", { class: "dm-banner is-info", role: "status", children: [
-              /* @__PURE__ */ u$1(Icon, { name: "circle-alert" }),
+              /* @__PURE__ */ u$1(Icon, { name: "alert" }),
               /* @__PURE__ */ u$1("span", { class: "dm-banner-text", children: "这组数据已在其他页面更新，保存将覆盖那次修改。" }),
-              props.onLoadLatest ? /* @__PURE__ */ u$1("button", { type: "button", class: "dm-link-btn", onClick: props.onLoadLatest, children: "载入最新" }) : null
+              props.onLoadLatest ? /* @__PURE__ */ u$1(Button, { variant: "link", onClick: props.onLoadLatest, children: "载入最新" }) : null
             ] }) : null,
             duplicate ? /* @__PURE__ */ u$1("div", { ref: bannerRef, class: "dm-banner is-warning", role: "alert", children: [
-              /* @__PURE__ */ u$1(Icon, { name: "circle-alert" }),
+              /* @__PURE__ */ u$1(Icon, { name: "alert" }),
               /* @__PURE__ */ u$1("span", { class: "dm-banner-text", children: [
                 "已存在相同数据「",
                 getFavoriteTitle(duplicate),
                 "」，未重复保存。"
               ] }),
-              /* @__PURE__ */ u$1("button", { type: "button", class: "dm-link-btn", onClick: function() {
+              /* @__PURE__ */ u$1(Button, { variant: "link", onClick: function() {
                 props.onShowExisting(duplicate.id);
               }, children: "查看" })
             ] }) : null,
@@ -2035,15 +2245,13 @@ function FavoriteEditor(props) {
               /* @__PURE__ */ u$1("label", { class: "dm-form-field", children: [
                 /* @__PURE__ */ u$1("span", { class: "dm-form-label", children: "名称" }),
                 /* @__PURE__ */ u$1(
-                  "input",
+                  TextInput,
                   {
-                    class: "dm-input",
-                    type: "text",
                     maxLength: NAME_MAX_LENGTH$1,
                     value: draft.name,
                     placeholder: "如：主账号；留空则显示姓名",
-                    onInput: function(event) {
-                      updateDraft({ name: event.currentTarget.value });
+                    onChange: function(name) {
+                      updateDraft({ name });
                     }
                   }
                 )
@@ -2051,15 +2259,14 @@ function FavoriteEditor(props) {
               /* @__PURE__ */ u$1("label", { class: "dm-form-field", children: [
                 /* @__PURE__ */ u$1("span", { class: "dm-form-label", children: "备注" }),
                 /* @__PURE__ */ u$1(
-                  "textarea",
+                  TextArea,
                   {
-                    class: "dm-input dm-textarea",
                     rows: 2,
                     maxLength: NOTE_MAX_LENGTH,
                     value: draft.note,
                     placeholder: "记录这组数据的用途",
-                    onInput: function(event) {
-                      updateDraft({ note: event.currentTarget.value });
+                    onChange: function(note) {
+                      updateDraft({ note });
                     }
                   }
                 )
@@ -2068,17 +2275,15 @@ function FavoriteEditor(props) {
             /* @__PURE__ */ u$1("div", { class: "dm-editor-tools", children: [
               /* @__PURE__ */ u$1("span", { class: "dm-detail-group-title", children: "字段" }),
               canGenerate ? /* @__PURE__ */ u$1(
-                "button",
+                Button,
                 {
-                  type: "button",
-                  class: "dm-ghost-btn is-small",
+                  variant: "ghost",
+                  small: true,
+                  icon: "random",
                   onClick: function() {
                     updateDraft({ profile: generateRandomProfile(generatorsApi) });
                   },
-                  children: [
-                    /* @__PURE__ */ u$1(Icon, { name: "dices" }),
-                    "整组随机生成"
-                  ]
+                  children: "整组随机生成"
                 }
               ) : null
             ] }),
@@ -2091,37 +2296,28 @@ function FavoriteEditor(props) {
                   const warningId = "dm-warning-" + fieldKey;
                   return /* @__PURE__ */ u$1("div", { class: "dm-form-field", children: [
                     /* @__PURE__ */ u$1("label", { class: "dm-form-label", for: "dm-field-" + fieldKey, children: getFieldLabel(fieldKey) }),
-                    /* @__PURE__ */ u$1("div", { class: "dm-input-group", children: [
-                      /* @__PURE__ */ u$1(
-                        "input",
-                        {
-                          id: "dm-field-" + fieldKey,
-                          class: "dm-input" + (warning ? " is-warning" : ""),
-                          type: "text",
-                          value,
-                          placeholder: "填写" + getFieldLabel(fieldKey),
-                          "aria-describedby": warning ? warningId : void 0,
-                          onInput: function(event) {
-                            updateField(fieldKey, event.currentTarget.value);
-                          }
-                        }
-                      ),
-                      canGenerate ? /* @__PURE__ */ u$1(
-                        "button",
-                        {
-                          type: "button",
-                          class: "dm-input-addon",
-                          "aria-label": "随机生成" + getFieldLabel(fieldKey),
-                          title: "随机生成" + getFieldLabel(fieldKey),
+                    /* @__PURE__ */ u$1(
+                      TextInput,
+                      {
+                        id: "dm-field-" + fieldKey,
+                        value,
+                        placeholder: "填写" + getFieldLabel(fieldKey),
+                        warning: !!warning,
+                        describedBy: warning ? warningId : void 0,
+                        onChange: function(next) {
+                          updateField(fieldKey, next);
+                        },
+                        action: canGenerate ? {
+                          icon: "random",
+                          label: "随机生成" + getFieldLabel(fieldKey),
                           onClick: function() {
                             updateField(fieldKey, generateFieldValue(fieldKey, generatorsApi, draft.profile));
-                          },
-                          children: /* @__PURE__ */ u$1(Icon, { name: "dices" })
-                        }
-                      ) : null
-                    ] }),
+                          }
+                        } : void 0
+                      }
+                    ),
                     warning ? /* @__PURE__ */ u$1("span", { id: warningId, class: "dm-field-warning", children: [
-                      /* @__PURE__ */ u$1(Icon, { name: "circle-alert" }),
+                      /* @__PURE__ */ u$1(Icon, { name: "alert" }),
                       warning
                     ] }) : null
                   ] }, fieldKey);
@@ -2157,29 +2353,6 @@ function FieldCell(props) {
       ]
     }
   );
-}
-function MoreMenu(props) {
-  return /* @__PURE__ */ u$1(Popover, { label: props.label, triggerClass: "dm-icon-btn", trigger: /* @__PURE__ */ u$1(Icon, { name: "ellipsis" }), children: function(close) {
-    return /* @__PURE__ */ u$1("div", { class: "dm-menu", role: "menu", children: props.items.map(function(item) {
-      return /* @__PURE__ */ u$1(
-        "button",
-        {
-          type: "button",
-          role: "menuitem",
-          class: "dm-menu-item" + (item.danger ? " is-danger" : ""),
-          onClick: function() {
-            close();
-            item.onSelect();
-          },
-          children: [
-            /* @__PURE__ */ u$1(Icon, { name: item.icon }),
-            item.label
-          ]
-        },
-        item.label
-      );
-    }) });
-  } });
 }
 function FavoritesTable(props) {
   const [dragOrder, setDragOrder] = d(null);
@@ -2296,7 +2469,7 @@ function FavoritesTable(props) {
                       pendingFocusIdRef.current = entry.id;
                       props.onReorder(next);
                     },
-                    children: /* @__PURE__ */ u$1(Icon, { name: "grip-vertical" })
+                    children: /* @__PURE__ */ u$1(Icon, { name: "drag" })
                   }
                 ) }),
                 /* @__PURE__ */ u$1("td", { children: /* @__PURE__ */ u$1("div", { class: "dm-title-cell", children: [
@@ -2310,7 +2483,7 @@ function FavoritesTable(props) {
                   /* @__PURE__ */ u$1(IconButton, { icon: "copy", label: "复制整组", onClick: function() {
                     props.onCopyAll(entry.id);
                   } }),
-                  /* @__PURE__ */ u$1(IconButton, { icon: "pencil", label: "编辑", onClick: function() {
+                  /* @__PURE__ */ u$1(IconButton, { icon: "edit", label: "编辑", onClick: function() {
                     props.onEdit(entry.id);
                   } }),
                   /* @__PURE__ */ u$1(
@@ -2318,10 +2491,10 @@ function FavoritesTable(props) {
                     {
                       label: "更多操作",
                       items: [
-                        { icon: "copy-plus", label: "复制到其他站点", onSelect: function() {
+                        { icon: "share", label: "复制到其他站点", onSelect: function() {
                           props.onCopyToSites(entry.id);
                         } },
-                        { icon: "trash-2", label: "删除", danger: true, onSelect: function() {
+                        { icon: "trash", label: "删除", danger: true, onSelect: function() {
                           props.onDelete(entry.id);
                         } }
                       ]
@@ -2337,24 +2510,9 @@ function FavoritesTable(props) {
     )
   ] }) });
 }
-function getLogoUrl() {
-  const iconAssets = window.ChromeTestDataIconAssets;
-  return iconAssets?.getIconAssetUrl ? iconAssets.getIconAssetUrl("app-logo") : "";
-}
 function Header(props) {
-  const scopeLabel = props.scope ? formatScopeLabel(props.scope, props.systems) : "";
   return /* @__PURE__ */ u$1("header", { class: "dm-header", children: [
-    /* @__PURE__ */ u$1("div", { class: "dm-header-brand", children: [
-      /* @__PURE__ */ u$1("img", { class: "dm-header-logo", src: getLogoUrl(), alt: "" }),
-      /* @__PURE__ */ u$1("h1", { class: "dm-header-title", children: "数据管理" }),
-      props.scope ? /* @__PURE__ */ u$1(M, { children: [
-        /* @__PURE__ */ u$1("span", { class: "dm-header-divider", "aria-hidden": "true" }),
-        /* @__PURE__ */ u$1("span", { class: "dm-site-chip", title: "当前站点：" + scopeLabel, children: [
-          /* @__PURE__ */ u$1(Icon, { name: "globe" }),
-          /* @__PURE__ */ u$1("span", { class: "dm-site-chip-text", children: scopeLabel })
-        ] })
-      ] }) : null
-    ] }),
+    /* @__PURE__ */ u$1(Brand, { title: "数据管理", site: props.scope ? formatScopeLabel(props.scope, props.systems) : void 0 }),
     /* @__PURE__ */ u$1("div", { class: "dm-header-actions", children: props.children })
   ] });
 }
@@ -2382,7 +2540,7 @@ function HistoryTable(props) {
           children: [
             /* @__PURE__ */ u$1("td", { class: "dm-cell-time", children: [
               formatDisplayTime(entry.createdAt),
-              props.favoritedIds.has(entry.id) ? /* @__PURE__ */ u$1("span", { class: "dm-badge", children: "已收藏" }) : null
+              props.favoritedIds.has(entry.id) ? /* @__PURE__ */ u$1(Badge, { children: "已收藏" }) : null
             ] }),
             props.columns.map(function(fieldKey) {
               return /* @__PURE__ */ u$1("td", { children: /* @__PURE__ */ u$1(FieldCell, { fieldKey, value: entry.profile[fieldKey], query: props.query, onCopy: props.onCopyField }) }, fieldKey);
@@ -2425,15 +2583,15 @@ function ImportDialog(props) {
       description,
       onClose: props.onClose,
       footer: count ? /* @__PURE__ */ u$1(M, { children: [
-        /* @__PURE__ */ u$1("button", { type: "button", class: "dm-secondary-btn", onClick: props.onClose, children: "取消" }),
-        /* @__PURE__ */ u$1("button", { type: "button", class: "dm-primary-btn", disabled: submitting, onClick: function() {
+        /* @__PURE__ */ u$1(Button, { onClick: props.onClose, children: "取消" }),
+        /* @__PURE__ */ u$1(Button, { variant: "primary", disabled: submitting, onClick: function() {
           void submit();
         }, children: [
           "导入 ",
           count,
           " 条"
         ] })
-      ] }) : /* @__PURE__ */ u$1("button", { type: "button", class: "dm-primary-btn", onClick: props.onClose, children: "知道了" }),
+      ] }) : /* @__PURE__ */ u$1(Button, { variant: "primary", onClick: props.onClose, children: "知道了" }),
       children: /* @__PURE__ */ u$1("div", { class: "dm-import-summary", children: [
         /* @__PURE__ */ u$1("div", { class: "dm-import-meta", children: [
           /* @__PURE__ */ u$1("span", { children: "文件" }),
@@ -2462,43 +2620,6 @@ function ImportDialog(props) {
       ] })
     }
   );
-}
-function SearchBox(props) {
-  return /* @__PURE__ */ u$1("label", { class: "dm-search", children: [
-    /* @__PURE__ */ u$1(Icon, { name: "search", class: "dm-search-icon" }),
-    /* @__PURE__ */ u$1(
-      "input",
-      {
-        ref: props.inputRef,
-        type: "search",
-        class: "dm-search-input",
-        value: props.value,
-        placeholder: props.placeholder || "搜索姓名、手机号、身份证…",
-        "aria-label": props.label || "搜索数据",
-        onInput: function(event) {
-          props.onChange(event.currentTarget.value);
-        },
-        onKeyDown: function(event) {
-          if (event.key === "Escape" && props.value) {
-            event.stopPropagation();
-            props.onChange("");
-          }
-        }
-      }
-    ),
-    props.value ? /* @__PURE__ */ u$1(
-      "button",
-      {
-        type: "button",
-        class: "dm-search-clear",
-        "aria-label": "清空搜索",
-        onClick: function() {
-          props.onChange("");
-        },
-        children: /* @__PURE__ */ u$1(Icon, { name: "x" })
-      }
-    ) : /* @__PURE__ */ u$1("kbd", { class: "dm-kbd", "aria-hidden": "true", children: "/" })
-  ] });
 }
 const NAME_MAX_LENGTH = 40;
 function SystemEditor(props) {
@@ -2563,8 +2684,8 @@ function SystemEditor(props) {
       footer: /* @__PURE__ */ u$1(M, { children: [
         /* @__PURE__ */ u$1("span", { class: "dm-drawer-foot-hint", children: problem || "⌘/Ctrl + S 保存" }),
         /* @__PURE__ */ u$1("span", { class: "dm-drawer-foot-spacer" }),
-        /* @__PURE__ */ u$1("button", { type: "button", class: "dm-secondary-btn", onClick: props.onCancel, children: "取消" }),
-        /* @__PURE__ */ u$1("button", { type: "submit", form: formId, class: "dm-primary-btn", disabled: !!problem || saving, children: "保存" })
+        /* @__PURE__ */ u$1(Button, { onClick: props.onCancel, children: "取消" }),
+        /* @__PURE__ */ u$1(Button, { variant: "primary", type: "submit", form: formId, disabled: !!problem || saving, children: "保存" })
       ] }),
       children: /* @__PURE__ */ u$1(
         "form",
@@ -2577,30 +2698,27 @@ function SystemEditor(props) {
           },
           children: [
             props.entry && props.liveEntry === null ? /* @__PURE__ */ u$1("div", { class: "dm-banner is-warning", role: "status", children: [
-              /* @__PURE__ */ u$1(Icon, { name: "circle-alert" }),
+              /* @__PURE__ */ u$1(Icon, { name: "alert" }),
               /* @__PURE__ */ u$1("span", { class: "dm-banner-text", children: "这个系统已在其他页面被删除，保存后将重新创建。" })
             ] }) : null,
             props.entry && props.liveEntry && props.liveEntry.updatedAt !== props.entry.updatedAt ? /* @__PURE__ */ u$1("div", { class: "dm-banner is-info", role: "status", children: [
-              /* @__PURE__ */ u$1(Icon, { name: "circle-alert" }),
+              /* @__PURE__ */ u$1(Icon, { name: "alert" }),
               /* @__PURE__ */ u$1("span", { class: "dm-banner-text", children: "这个系统已在其他页面更新，保存将覆盖那次修改。" }),
-              props.onLoadLatest ? /* @__PURE__ */ u$1("button", { type: "button", class: "dm-link-btn", onClick: props.onLoadLatest, children: "载入最新" }) : null
+              props.onLoadLatest ? /* @__PURE__ */ u$1(Button, { variant: "link", onClick: props.onLoadLatest, children: "载入最新" }) : null
             ] }) : null,
             /* @__PURE__ */ u$1("section", { class: "dm-detail-group", children: [
               /* @__PURE__ */ u$1("h3", { class: "dm-detail-group-title", children: "基本信息" }),
               /* @__PURE__ */ u$1("label", { class: "dm-form-field", children: [
                 /* @__PURE__ */ u$1("span", { class: "dm-form-label", children: "名称" }),
                 /* @__PURE__ */ u$1(
-                  "input",
+                  TextInput,
                   {
-                    class: "dm-input",
-                    type: "text",
                     maxLength: NAME_MAX_LENGTH,
                     value: draft.name,
                     placeholder: "如：客户管理系统",
-                    onInput: function(event) {
-                      const value = event.currentTarget.value;
+                    onChange: function(name) {
                       setDraft(function(current) {
-                        return { ...current, name: value };
+                        return { ...current, name };
                       });
                     }
                   }
@@ -2621,7 +2739,7 @@ function SystemEditor(props) {
                     /* @__PURE__ */ u$1(
                       IconButton,
                       {
-                        icon: "trash-2",
+                        icon: "trash",
                         label: "删除环境 " + (index + 1),
                         tone: "danger",
                         onClick: function() {
@@ -2641,15 +2759,13 @@ function SystemEditor(props) {
                     /* @__PURE__ */ u$1("div", { class: "dm-form-field", children: [
                       /* @__PURE__ */ u$1("label", { class: "dm-form-label", for: prefix + "-host", children: "hostname" }),
                       /* @__PURE__ */ u$1(
-                        "input",
+                        TextInput,
                         {
                           id: prefix + "-host",
-                          class: "dm-input",
-                          type: "text",
                           value: environment.hostname,
                           placeholder: "如：localhost 或 test.example.com",
-                          onInput: function(event) {
-                            updateEnvironment(index, { hostname: event.currentTarget.value });
+                          onChange: function(hostname) {
+                            updateEnvironment(index, { hostname });
                           }
                         }
                       )
@@ -2657,16 +2773,14 @@ function SystemEditor(props) {
                     /* @__PURE__ */ u$1("div", { class: "dm-form-field", children: [
                       /* @__PURE__ */ u$1("label", { class: "dm-form-label", for: prefix + "-port", children: "端口" }),
                       /* @__PURE__ */ u$1(
-                        "input",
+                        TextInput,
                         {
                           id: prefix + "-port",
-                          class: "dm-input",
-                          type: "text",
                           inputMode: "numeric",
                           value: environment.port,
                           placeholder: "留空表示默认端口",
-                          onInput: function(event) {
-                            updateEnvironment(index, { port: event.currentTarget.value });
+                          onChange: function(port) {
+                            updateEnvironment(index, { port });
                           }
                         }
                       )
@@ -2674,15 +2788,13 @@ function SystemEditor(props) {
                     /* @__PURE__ */ u$1("div", { class: "dm-form-field is-wide", children: [
                       /* @__PURE__ */ u$1("label", { class: "dm-form-label", for: prefix + "-path", children: "末端 path（可选）" }),
                       /* @__PURE__ */ u$1(
-                        "input",
+                        TextInput,
                         {
                           id: prefix + "-path",
-                          class: "dm-input",
-                          type: "text",
                           value: environment.lastPath,
                           placeholder: "URL 路径的最后一段，如 login；留空则不参与匹配",
-                          onInput: function(event) {
-                            updateEnvironment(index, { lastPath: event.currentTarget.value });
+                          onChange: function(lastPath) {
+                            updateEnvironment(index, { lastPath });
                           }
                         }
                       )
@@ -2693,15 +2805,12 @@ function SystemEditor(props) {
                     environment.query.map(function(row, rowIndex) {
                       return /* @__PURE__ */ u$1("div", { class: "dm-query-row", children: [
                         /* @__PURE__ */ u$1(
-                          "input",
+                          TextInput,
                           {
-                            class: "dm-input",
-                            type: "text",
                             value: row.key,
                             placeholder: "参数名",
-                            "aria-label": "环境 " + (index + 1) + " 参数名 " + (rowIndex + 1),
-                            onInput: function(event) {
-                              const value = event.currentTarget.value;
+                            label: "环境 " + (index + 1) + " 参数名 " + (rowIndex + 1),
+                            onChange: function(value) {
                               updateEnvironment(index, {
                                 query: environment.query.map(function(item, position) {
                                   return position === rowIndex ? { ...item, key: value } : item;
@@ -2712,15 +2821,12 @@ function SystemEditor(props) {
                         ),
                         /* @__PURE__ */ u$1("span", { class: "dm-query-equals", "aria-hidden": "true", children: "=" }),
                         /* @__PURE__ */ u$1(
-                          "input",
+                          TextInput,
                           {
-                            class: "dm-input",
-                            type: "text",
                             value: row.value,
                             placeholder: "值",
-                            "aria-label": "环境 " + (index + 1) + " 参数值 " + (rowIndex + 1),
-                            onInput: function(event) {
-                              const value = event.currentTarget.value;
+                            label: "环境 " + (index + 1) + " 参数值 " + (rowIndex + 1),
+                            onChange: function(value) {
                               updateEnvironment(index, {
                                 query: environment.query.map(function(item, position) {
                                   return position === rowIndex ? { ...item, value } : item;
@@ -2732,7 +2838,7 @@ function SystemEditor(props) {
                         /* @__PURE__ */ u$1(
                           IconButton,
                           {
-                            icon: "x",
+                            icon: "close",
                             label: "删除参数",
                             onClick: function() {
                               updateEnvironment(index, {
@@ -2746,36 +2852,32 @@ function SystemEditor(props) {
                       ] }, rowIndex);
                     }),
                     /* @__PURE__ */ u$1("div", { children: /* @__PURE__ */ u$1(
-                      "button",
+                      Button,
                       {
-                        type: "button",
-                        class: "dm-ghost-btn is-small",
+                        variant: "ghost",
+                        small: true,
+                        icon: "plus",
                         onClick: function() {
                           updateEnvironment(index, { query: environment.query.concat({ key: "", value: "" }) });
                         },
-                        children: [
-                          /* @__PURE__ */ u$1(Icon, { name: "plus" }),
-                          "添加参数"
-                        ]
+                        children: "添加参数"
                       }
                     ) })
                   ] })
                 ] }, index);
               }),
               /* @__PURE__ */ u$1("div", { children: /* @__PURE__ */ u$1(
-                "button",
+                Button,
                 {
-                  type: "button",
-                  class: "dm-ghost-btn is-small",
+                  variant: "ghost",
+                  small: true,
+                  icon: "plus",
                   onClick: function() {
                     setDraft(function(current) {
                       return { ...current, environments: current.environments.concat(createBlankEnvironmentDraft()) };
                     });
                   },
-                  children: [
-                    /* @__PURE__ */ u$1(Icon, { name: "plus" }),
-                    "添加环境"
-                  ]
+                  children: "添加环境"
                 }
               ) })
             ] })
@@ -2825,11 +2927,11 @@ function SystemsTable(props) {
               } })
             ] }) }),
             /* @__PURE__ */ u$1("td", { class: "dm-col-number", children: system.environments.length }),
-            /* @__PURE__ */ u$1("td", { children: /* @__PURE__ */ u$1("span", { class: "dm-status is-" + status, children: SYSTEM_STATUS_LABELS[status] }) }),
+            /* @__PURE__ */ u$1("td", { children: /* @__PURE__ */ u$1(StatusTag, { tone: status === "enabled" ? "success" : "neutral", children: SYSTEM_STATUS_LABELS[status] }) }),
             /* @__PURE__ */ u$1("td", { class: "dm-col-number", children: stats.favorites }),
             /* @__PURE__ */ u$1("td", { class: "dm-col-number", children: stats.history }),
             /* @__PURE__ */ u$1("td", { class: "dm-col-number", children: stats.annotations }),
-            /* @__PURE__ */ u$1("td", { class: "dm-col-actions", children: /* @__PURE__ */ u$1("div", { class: "dm-row-actions", children: /* @__PURE__ */ u$1(IconButton, { icon: "trash-2", label: "删除", tone: "danger", onClick: function() {
+            /* @__PURE__ */ u$1("td", { class: "dm-col-actions", children: /* @__PURE__ */ u$1("div", { class: "dm-row-actions", children: /* @__PURE__ */ u$1(IconButton, { icon: "trash", label: "删除", tone: "danger", onClick: function() {
               props.onDelete(system.id);
             } }) }) })
           ]
@@ -2930,20 +3032,12 @@ function useConfirm() {
         settle(false);
       },
       footer: /* @__PURE__ */ u$1(M, { children: [
-        /* @__PURE__ */ u$1("button", { type: "button", class: "dm-secondary-btn", "data-autofocus": true, onClick: function() {
+        /* @__PURE__ */ u$1(Button, { autoFocus: true, onClick: function() {
           settle(false);
         }, children: pending.cancelLabel || "取消" }),
-        /* @__PURE__ */ u$1(
-          "button",
-          {
-            type: "button",
-            class: pending.danger ? "dm-danger-btn" : "dm-primary-btn",
-            onClick: function() {
-              settle(true);
-            },
-            children: pending.confirmLabel || "确定"
-          }
-        )
+        /* @__PURE__ */ u$1(Button, { variant: "primary", danger: pending.danger, onClick: function() {
+          settle(true);
+        }, children: pending.confirmLabel || "确定" })
       ] })
     }
   ) : null;
@@ -3121,25 +3215,7 @@ function useSystems() {
   }, [reload]);
   return { ...state, reload, save, remove };
 }
-const TOAST_DURATION_MS = 2400;
-function useToast() {
-  const [toast, setToast] = d(null);
-  const timerRef = T(null);
-  const showToast = j(function(message, tone = "info") {
-    if (timerRef.current) window.clearTimeout(timerRef.current);
-    setToast({ id: Date.now(), message, tone });
-    timerRef.current = window.setTimeout(function() {
-      setToast(null);
-      timerRef.current = null;
-    }, TOAST_DURATION_MS);
-  }, []);
-  A(function() {
-    return function() {
-      if (timerRef.current) window.clearTimeout(timerRef.current);
-    };
-  }, []);
-  return { toast, showToast };
-}
+const SEARCH_INPUT_ID = "data-manager-search";
 function App() {
   const route = b(function() {
     return parseDataManagerPageLocation(window.location.search);
@@ -3154,11 +3230,10 @@ function App() {
   const [importPreview, setImportPreview] = d(null);
   const importInputRef = T(null);
   const editorDirtyRef = T(false);
-  const searchInputRef = T(null);
   const records = useRecords(scope);
   const systemsState = useSystems();
   const { columns, setViewColumns } = useColumnPreferences();
-  const { toast, showToast } = useToast();
+  const { showToast, toastNode } = useToast();
   const { confirm, confirmDialog } = useConfirm();
   const visibleFavorites = records.favorites.filter(function(entry) {
     return matchesQuery(entry.profile, [getFavoriteTitle(entry), entry.note], query);
@@ -3227,7 +3302,7 @@ function App() {
       const typing = !!target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
       if (event.key === "/" && !typing && (scope || view === "systems")) {
         event.preventDefault();
-        searchInputRef.current?.focus();
+        document.getElementById(SEARCH_INPUT_ID)?.focus();
         return;
       }
       if (event.key === "Escape" && drawer) {
@@ -3461,7 +3536,7 @@ function App() {
     void changeDrawer({ mode: "system-edit", snapshot: system });
   }
   function renderNoMatch() {
-    return /* @__PURE__ */ u$1(EmptyState, { icon: "search", title: "没有匹配的数据", description: "没有找到包含「" + query.trim() + "」的数据。", children: /* @__PURE__ */ u$1("button", { type: "button", class: "dm-secondary-btn", onClick: function() {
+    return /* @__PURE__ */ u$1(EmptyState, { icon: "search", title: "没有匹配的数据", description: "没有找到包含「" + query.trim() + "」的数据。", children: /* @__PURE__ */ u$1(Button, { onClick: function() {
       setQuery("");
     }, children: "清空搜索" }) });
   }
@@ -3532,29 +3607,20 @@ function App() {
             void changeDrawer(null);
           },
           footer: /* @__PURE__ */ u$1(M, { children: [
-            /* @__PURE__ */ u$1("button", { type: "button", class: "dm-secondary-btn", onClick: function() {
+            /* @__PURE__ */ u$1(Button, { icon: "copy", onClick: function() {
               void copyProfile(entry.profile);
-            }, children: [
-              /* @__PURE__ */ u$1(Icon, { name: "copy" }),
-              "复制整组"
-            ] }),
-            /* @__PURE__ */ u$1("button", { type: "button", class: "dm-secondary-btn", onClick: function() {
+            }, children: "复制整组" }),
+            /* @__PURE__ */ u$1(Button, { icon: "edit", onClick: function() {
               startEdit(entry);
-            }, children: [
-              /* @__PURE__ */ u$1(Icon, { name: "pencil" }),
-              "编辑"
-            ] }),
-            /* @__PURE__ */ u$1("button", { type: "button", class: "dm-secondary-btn", onClick: function() {
+            }, children: "编辑" }),
+            /* @__PURE__ */ u$1(Button, { icon: "share", onClick: function() {
               setCopyTargetId(entry.id);
-            }, children: [
-              /* @__PURE__ */ u$1(Icon, { name: "copy-plus" }),
-              "复制到其他站点"
-            ] }),
+            }, children: "复制到其他站点" }),
             /* @__PURE__ */ u$1("span", { class: "dm-drawer-foot-spacer" }),
             /* @__PURE__ */ u$1(
               IconButton,
               {
-                icon: "trash-2",
+                icon: "trash",
                 label: "删除",
                 tone: "danger",
                 onClick: function() {
@@ -3583,28 +3649,14 @@ function App() {
             void changeDrawer(null);
           },
           footer: /* @__PURE__ */ u$1(M, { children: [
-            /* @__PURE__ */ u$1("button", { type: "button", class: "dm-secondary-btn", onClick: function() {
+            /* @__PURE__ */ u$1(Button, { icon: "copy", onClick: function() {
               void copyProfile(entry.profile);
-            }, children: [
-              /* @__PURE__ */ u$1(Icon, { name: "copy" }),
-              "复制整组"
-            ] }),
-            /* @__PURE__ */ u$1(
-              "button",
-              {
-                type: "button",
-                class: "dm-secondary-btn",
-                onClick: function() {
-                  void runSafely(function() {
-                    return handleHistoryFavorite(entry.id);
-                  });
-                },
-                children: [
-                  /* @__PURE__ */ u$1(Icon, { name: "star" }),
-                  favorited ? "查看常用数据" : "收藏"
-                ]
-              }
-            )
+            }, children: "复制整组" }),
+            /* @__PURE__ */ u$1(Button, { icon: "star", onClick: function() {
+              void runSafely(function() {
+                return handleHistoryFavorite(entry.id);
+              });
+            }, children: favorited ? "查看常用数据" : "收藏" })
           ] }),
           children: /* @__PURE__ */ u$1(ProfileDetails, { profile: entry.profile, onCopyField: handleCopyField })
         }
@@ -3618,13 +3670,10 @@ function App() {
       return /* @__PURE__ */ u$1(
         EmptyState,
         {
-          icon: "building-2",
+          icon: "system",
           title: "还没有系统",
           description: "在目标网站的 place-fill 设置中点击「登记系统」，或在这里手动新增；多个环境可以归到同一个系统。",
-          children: /* @__PURE__ */ u$1("button", { type: "button", class: "dm-primary-btn", onClick: openCreateSystem, children: [
-            /* @__PURE__ */ u$1(Icon, { name: "plus" }),
-            "新增系统"
-          ] })
+          children: /* @__PURE__ */ u$1(Button, { variant: "primary", icon: "plus", onClick: openCreateSystem, children: "新增系统" })
         }
       );
     }
@@ -3672,7 +3721,7 @@ function App() {
         return /* @__PURE__ */ u$1(
           EmptyState,
           {
-            icon: "refresh-cw",
+            icon: "history",
             title: "还没有生成记录",
             description: "在当前站点的插件面板里生成数据后，记录会出现在这里，可复制或收藏为常用数据。"
           }
@@ -3713,10 +3762,7 @@ function App() {
           icon: "star",
           title: "还没有常用数据",
           description: "常用数据可在填表时优先推荐。你可以手动新增，或从生成记录中收藏。",
-          children: /* @__PURE__ */ u$1("button", { type: "button", class: "dm-primary-btn", onClick: openCreate, children: [
-            /* @__PURE__ */ u$1(Icon, { name: "plus" }),
-            "新增常用数据"
-          ] })
+          children: /* @__PURE__ */ u$1(Button, { variant: "primary", icon: "plus", onClick: openCreate, children: "新增常用数据" })
         }
       );
     }
@@ -3759,46 +3805,34 @@ function App() {
       }
     );
   }
-  return /* @__PURE__ */ u$1("div", { class: "dm-app", children: [
+  return /* @__PURE__ */ u$1(AppShell, { children: [
     /* @__PURE__ */ u$1(Header, { scope, systems: systemsState.systems, children: [
-      view === "systems" ? /* @__PURE__ */ u$1("button", { type: "button", class: "dm-primary-btn", onClick: openCreateSystem, children: [
-        /* @__PURE__ */ u$1(Icon, { name: "plus" }),
-        "新增系统"
-      ] }) : null,
+      view === "systems" ? /* @__PURE__ */ u$1(Button, { variant: "primary", icon: "plus", onClick: openCreateSystem, children: "新增系统" }) : null,
       scope && view === "favorites" ? /* @__PURE__ */ u$1(M, { children: [
         /* @__PURE__ */ u$1(
-          "button",
+          Button,
           {
-            type: "button",
-            class: "dm-ghost-btn",
+            variant: "ghost",
+            icon: "upload",
             title: "从导出的 JSON 文件导入常用数据",
             onClick: function() {
               importInputRef.current?.click();
             },
-            children: [
-              /* @__PURE__ */ u$1(Icon, { name: "upload" }),
-              "导入"
-            ]
+            children: "导入"
           }
         ),
         /* @__PURE__ */ u$1(
-          "button",
+          Button,
           {
-            type: "button",
-            class: "dm-ghost-btn",
+            variant: "ghost",
+            icon: "download",
             title: "导出当前站点的常用数据",
             disabled: !records.favorites.length,
             onClick: handleExport,
-            children: [
-              /* @__PURE__ */ u$1(Icon, { name: "download" }),
-              "导出"
-            ]
+            children: "导出"
           }
         ),
-        /* @__PURE__ */ u$1("button", { type: "button", class: "dm-primary-btn", onClick: openCreate, children: [
-          /* @__PURE__ */ u$1(Icon, { name: "plus" }),
-          "新增"
-        ] }),
+        /* @__PURE__ */ u$1(Button, { variant: "primary", icon: "plus", onClick: openCreate, children: "新增" }),
         /* @__PURE__ */ u$1(
           "input",
           {
@@ -3839,13 +3873,14 @@ function App() {
         },
         children: [
           scope || view === "systems" ? /* @__PURE__ */ u$1(
-            SearchBox,
+            SearchInput,
             {
-              inputRef: searchInputRef,
+              id: SEARCH_INPUT_ID,
+              hotkey: "/",
               value: query,
               onChange: setQuery,
-              placeholder: view === "systems" ? "搜索系统名称、环境…" : void 0,
-              label: view === "systems" ? "搜索系统" : void 0
+              placeholder: view === "systems" ? "搜索系统名称、环境…" : "搜索姓名、手机号、身份证…",
+              label: view === "systems" ? "搜索系统" : "搜索数据"
             }
           ) : null,
           scope && view !== "systems" ? /* @__PURE__ */ u$1(
@@ -3865,7 +3900,7 @@ function App() {
       /* @__PURE__ */ u$1("section", { class: "dm-main", role: "tabpanel", "aria-label": VIEW_LABELS[view], children: renderWorkspace() }),
       renderDrawer()
     ] }),
-    toast ? /* @__PURE__ */ u$1("div", { class: "dm-toast", role: "status", "data-tone": toast.tone, children: toast.message }, toast.id) : null,
+    toastNode,
     copyTarget ? /* @__PURE__ */ u$1(
       CopyToSitesDialog,
       {

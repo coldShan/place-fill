@@ -1,8 +1,7 @@
 import { getFieldLabel, type ProfileFieldKey } from "../page-model";
 import { toggleColumn } from "../lib/columns";
 import { DISPLAY_FIELD_ORDER } from "../lib/field-groups";
-import { Icon } from "./icon";
-import { Popover } from "./popover";
+import { Button, CheckboxList, Icon, Popover } from "../ui";
 
 export function ColumnPicker(props: {
   columns: ProfileFieldKey[];
@@ -14,7 +13,7 @@ export function ColumnPicker(props: {
       label="选择显示的列"
       trigger={
         <>
-          <Icon name="columns-3" />
+          <Icon name="columns" />
           列
         </>
       }
@@ -23,33 +22,18 @@ export function ColumnPicker(props: {
         return (
           <div class="dm-column-picker">
             <div class="dm-popover-title">显示的列</div>
-            {DISPLAY_FIELD_ORDER.map(function (fieldKey) {
-              const checked = props.columns.includes(fieldKey);
-              const locked = checked && props.columns.length === 1;
-              return (
-                <label key={fieldKey} class={"dm-check-row" + (locked ? " is-locked" : "")}>
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    disabled={locked}
-                    onChange={function () {
-                      props.onChange(toggleColumn(props.columns, fieldKey));
-                    }}
-                  />
-                  {getFieldLabel(fieldKey)}
-                </label>
-              );
-            })}
+            <CheckboxList
+              compact
+              options={DISPLAY_FIELD_ORDER.map(function (fieldKey) {
+                // 至少保留一列：只剩一列时锁定它
+                const locked = props.columns.length === 1 && props.columns.includes(fieldKey);
+                return { value: fieldKey, label: getFieldLabel(fieldKey), disabled: locked };
+              })}
+              selected={props.columns}
+              onToggle={function (fieldKey) { props.onChange(toggleColumn(props.columns, fieldKey)); }}
+            />
             <div class="dm-popover-foot">
-              <button
-                type="button"
-                class="dm-link-btn"
-                onClick={function () {
-                  props.onChange(props.defaultColumns.slice());
-                }}
-              >
-                恢复默认
-              </button>
+              <Button variant="link" onClick={function () { props.onChange(props.defaultColumns.slice()); }}>恢复默认</Button>
             </div>
           </div>
         );

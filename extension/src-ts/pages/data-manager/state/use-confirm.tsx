@@ -1,5 +1,5 @@
 import { useCallback, useState } from "preact/hooks";
-import { Dialog } from "../components/dialog";
+import { Button, Dialog } from "../ui";
 
 export type ConfirmOptions = {
   title: string;
@@ -33,16 +33,10 @@ export function useConfirm() {
       onClose={function () { settle(false); }}
       footer={
         <>
-          <button type="button" class="dm-secondary-btn" data-autofocus onClick={function () { settle(false); }}>
-            {pending.cancelLabel || "取消"}
-          </button>
-          <button
-            type="button"
-            class={pending.danger ? "dm-danger-btn" : "dm-primary-btn"}
-            onClick={function () { settle(true); }}
-          >
+          <Button autoFocus onClick={function () { settle(false); }}>{pending.cancelLabel || "取消"}</Button>
+          <Button variant="primary" danger={pending.danger} onClick={function () { settle(true); }}>
             {pending.confirmLabel || "确定"}
-          </button>
+          </Button>
         </>
       }
     />

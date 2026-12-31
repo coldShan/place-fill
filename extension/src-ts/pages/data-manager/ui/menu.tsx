@@ -1,11 +1,10 @@
 import { Icon } from "./icon";
 import { Popover } from "./popover";
+import type { MoreMenuProps } from "./types";
 
-export type MenuItem = { icon: string; label: string; danger?: boolean; onSelect: () => void };
-
-export function MoreMenu(props: { label: string; items: MenuItem[] }) {
+export function MoreMenu(props: MoreMenuProps) {
   return (
-    <Popover label={props.label} triggerClass="dm-icon-btn" trigger={<Icon name="ellipsis" />}>
+    <Popover label={props.label} iconOnly trigger={<Icon name="more" />}>
       {function (close) {
         return (
           <div class="dm-menu" role="menu">

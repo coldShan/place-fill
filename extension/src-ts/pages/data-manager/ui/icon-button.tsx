@@ -1,12 +1,7 @@
 import { Icon } from "./icon";
+import type { IconButtonProps } from "./types";
 
-export function IconButton(props: {
-  icon: string;
-  label: string;
-  onClick: () => void;
-  tone?: "accent" | "danger";
-  disabled?: boolean;
-}) {
+export function IconButton(props: IconButtonProps) {
   return (
     <button
       type="button"

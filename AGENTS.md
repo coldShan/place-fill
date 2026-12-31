@@ -21,14 +21,14 @@
 - `extension/generated/`: committed Vite output (`data-manager.js`, `data-manager.css`, `data-manager-bridge.js`, `data-records-api.js`, `offline-form-snapshot-api.js`, `system-scope-api.js`)
 - `extension/src-ts/shared/`: shared TypeScript logic (data records, data-manager routing, field meta, offline form snapshots, `system-scope.ts` scope keys and environment-based identification, `system-registry.ts` system profile registry, `scope-migration.ts` legacy-data migration)
 - `extension/src-ts/bridges/`: IIFE entry points that expose shared TypeScript logic as globals (`system-scope-global.ts` exposes `ChromeTestDataSystemScope`)
-- `extension/src-ts/pages/data-manager/`: data manager page (Preact + TSX) — `main.tsx` entry, `app.tsx` page state, `components/`, `state/` hooks, `lib/` pure helpers, and `style.css`
+- `extension/src-ts/pages/data-manager/`: data manager page (Preact + TSX) — `main.tsx` entry, `app.tsx` page state, `components/` feature components, `ui/` interface layer (buttons, inputs, dialogs, icons, toast), `state/` hooks, `lib/` pure helpers, and `style.css`
 - `extension/*.html`: extension pages — `data-manager.html`, `ai-permission.html` (AI host permission grant), `local-annotation-permission.html` (local directory backup grant)
 - `extension/assets/`: Lucide icons (`icons/lucide/`) and app icons (`app-icons/`)
 - `extension/scripts/`: icon, version-sync, packaging, and release scripts
 - `scripts/build-extension.mjs`: Vite build driver for all `extension/generated/` outputs
 - `assets/`: README images and logo sources (not shipped)
 - `mock-form/`: local manual verification pages (`index.html`, `element-ui-demo.html`, `element-plus-demo.html`)
-- `tests/`: `*.test.mjs` (node:test) and `*.test.ts` (tsx) tests; `tests/helpers/panel-harness.mjs` mounts the real panel and smart-fill controllers in happy-dom (dev dependency) for DOM behaviour tests
+- `tests/`: `*.test.mjs` (node:test) and `*.test.ts` (tsx) tests; `tests/helpers/panel-harness.mjs` mounts the real panel and smart-fill controllers, and `tests/helpers/data-manager-harness.mjs` the built data manager page, in happy-dom (dev dependency) for DOM behaviour tests
 - `releases/`: local release artifacts output directory
 - `nodata.png`: default PNG carrier prepended to each release zip to create `releases/place-fill.png`
 - `*.zip`: exported delivery artifacts, kept local and ignored by Git
@@ -97,7 +97,8 @@ pnpm release:verify --carrier /tmp/place-fill-update.png
 - TypeScript is bundled by `scripts/build-extension.mjs` (Vite library mode) into `extension/generated/`, targeting `chrome109` without minification or source maps. The build clears `extension/generated/` first.
 - The data manager page is written in Preact TSX (`jsxImportSource: "preact"` in both the Vite build and `tsconfig.json`). `preact` is the only runtime dependency and is bundled into `generated/data-manager.js`; the IIFE bridges stay framework-free.
 - `extension/data-manager.html` only loads `src/data-manager-loader.js`. The loader fetches `src/theme.css`, `generated/data-manager.css`, `src/icon-assets.js`, `src/generators.js` (field generators and validators), and `generated/data-manager.js` with `cache: "no-store"`, then attaches or imports each with `?v=<content hash>` (falling back to the manifest version). Chrome derives extension-file ETags from modification time only, so overwriting the extension folder or repackaging the same version could otherwise serve stale assets. Keep the loader stable; add new page assets to its asset list rather than to the HTML. The app mounts into `#app`.
-- Keep data manager logic that does not touch the DOM in `pages/data-manager/lib/` so it stays testable with `tsx --test` (see `tests/data-manager-lib.test.ts`); `tests/data-manager-page-ui.test.mjs` guards page structure and styling conventions.
+- Data manager pages build every control from `pages/data-manager/ui/` (imported through `ui/index.ts`; props are defined in `ui/types.ts`). Never write control classes, form inputs or component-library imports in `app.tsx`, `components/` or `state/`: a visual redesign must only touch `ui/`, `style.css`, `tests/data-manager-ui-layer.test.mjs` and the build dependencies it needs. See `ui/README.md` for the current implementation.
+- Keep data manager logic that does not touch the DOM in `pages/data-manager/lib/` so it stays testable with `tsx --test` (see `tests/data-manager-lib.test.ts`); `tests/data-manager-page-ui.test.mjs` guards page structure and the `ui/` boundary, `tests/data-manager-ui-layer.test.mjs` guards the current visual implementation, and `tests/data-manager-dom.test.mjs` operates the built page by visible text through `tests/helpers/data-manager-harness.mjs`.
 - Generated IIFE bridges expose shared TypeScript logic to content scripts and the background worker.
 - `background.js` runs as the extension service worker (context menus, action click, backup reminder alarms, GitHub update check, data-manager bridge, opening permission pages, system identification and legacy-data migration).
 - Content scripts run in all frames (`all_frames: true`) at `document_idle` on `<all_urls>`.

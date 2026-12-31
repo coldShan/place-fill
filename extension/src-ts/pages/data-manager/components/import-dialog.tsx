@@ -3,7 +3,7 @@ import type { ImportedFavorite } from "../lib/import-export";
 import type { SystemProfile } from "../../../shared/system-scope";
 import { getFavoriteTitle } from "../lib/display";
 import { formatScopeLabel } from "../lib/scope-label";
-import { Dialog } from "./dialog";
+import { Button, Dialog } from "../ui";
 
 const PREVIEW_LIMIT = 5;
 
@@ -41,13 +41,11 @@ export function ImportDialog(props: {
       footer={
         count ? (
           <>
-            <button type="button" class="dm-secondary-btn" onClick={props.onClose}>取消</button>
-            <button type="button" class="dm-primary-btn" disabled={submitting} onClick={function () { void submit(); }}>
-              导入 {count} 条
-            </button>
+            <Button onClick={props.onClose}>取消</Button>
+            <Button variant="primary" disabled={submitting} onClick={function () { void submit(); }}>导入 {count} 条</Button>
           </>
         ) : (
-          <button type="button" class="dm-primary-btn" onClick={props.onClose}>知道了</button>
+          <Button variant="primary" onClick={props.onClose}>知道了</Button>
         )
       }
     >

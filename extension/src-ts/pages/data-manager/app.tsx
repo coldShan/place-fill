@@ -39,16 +39,12 @@ import { buildSystemFromDraft, getSystemRouteParam, matchesSystemQuery, type Sys
 import { ColumnPicker } from "./components/column-picker";
 import { CopyToSitesDialog } from "./components/copy-to-sites-dialog";
 import { DeleteSystemDialog } from "./components/delete-system-dialog";
-import { EmptyState } from "./components/empty-state";
 import { FavoriteEditor, type FavoriteDraft } from "./components/favorite-editor";
 import { FavoritesTable } from "./components/favorites-table";
 import { Header } from "./components/header";
 import { HistoryTable } from "./components/history-table";
 import { ImportDialog } from "./components/import-dialog";
-import { Icon } from "./components/icon";
-import { IconButton } from "./components/icon-button";
 import { DrawerShell, ProfileDetails } from "./components/record-drawer";
-import { SearchBox } from "./components/search-box";
 import { SystemEditor } from "./components/system-editor";
 import { SystemsTable } from "./components/systems-table";
 import { Toolbar, VIEW_LABELS } from "./components/toolbar";
@@ -56,7 +52,9 @@ import { useColumnPreferences } from "./state/use-column-preferences";
 import { useConfirm } from "./state/use-confirm";
 import { useRecords } from "./state/use-records";
 import { useSystems } from "./state/use-systems";
-import { useToast } from "./state/use-toast";
+import { AppShell, Button, EmptyState, IconButton, SearchInput, useToast } from "./ui";
+
+const SEARCH_INPUT_ID = "data-manager-search";
 
 type ImportPreview = {
   fileName: string;
@@ -86,11 +84,10 @@ export function App() {
   const [importPreview, setImportPreview] = useState<ImportPreview | null>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
   const editorDirtyRef = useRef(false);
-  const searchInputRef = useRef<HTMLInputElement>(null);
   const records = useRecords(scope);
   const systemsState = useSystems();
   const { columns, setViewColumns } = useColumnPreferences();
-  const { toast, showToast } = useToast();
+  const { showToast, toastNode } = useToast();
   const { confirm, confirmDialog } = useConfirm();
 
   const visibleFavorites = records.favorites.filter(function (entry) {
@@ -164,7 +161,7 @@ export function App() {
       const typing = !!target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
       if (event.key === "/" && !typing && (scope || view === "systems")) {
         event.preventDefault();
-        searchInputRef.current?.focus();
+        document.getElementById(SEARCH_INPUT_ID)?.focus();
         return;
       }
       if (event.key === "Escape" && drawer) {
@@ -419,7 +416,7 @@ export function App() {
   function renderNoMatch() {
     return (
       <EmptyState icon="search" title="没有匹配的数据" description={"没有找到包含「" + query.trim() + "」的数据。"}>
-        <button type="button" class="dm-secondary-btn" onClick={function () { setQuery(""); }}>清空搜索</button>
+        <Button onClick={function () { setQuery(""); }}>清空搜索</Button>
       </EmptyState>
     );
   }
@@ -483,21 +480,12 @@ export function App() {
           onClose={function () { void changeDrawer(null); }}
           footer={
             <>
-              <button type="button" class="dm-secondary-btn" onClick={function () { void copyProfile(entry.profile); }}>
-                <Icon name="copy" />
-                复制整组
-              </button>
-              <button type="button" class="dm-secondary-btn" onClick={function () { startEdit(entry); }}>
-                <Icon name="pencil" />
-                编辑
-              </button>
-              <button type="button" class="dm-secondary-btn" onClick={function () { setCopyTargetId(entry.id); }}>
-                <Icon name="copy-plus" />
-                复制到其他站点
-              </button>
+              <Button icon="copy" onClick={function () { void copyProfile(entry.profile); }}>复制整组</Button>
+              <Button icon="edit" onClick={function () { startEdit(entry); }}>编辑</Button>
+              <Button icon="share" onClick={function () { setCopyTargetId(entry.id); }}>复制到其他站点</Button>
               <span class="dm-drawer-foot-spacer" />
               <IconButton
-                icon="trash-2"
+                icon="trash"
                 label="删除"
                 tone="danger"
                 onClick={function () { void runSafely(function () { return handleDelete(entry.id); }); }}
@@ -521,18 +509,10 @@ export function App() {
           onClose={function () { void changeDrawer(null); }}
           footer={
             <>
-              <button type="button" class="dm-secondary-btn" onClick={function () { void copyProfile(entry.profile); }}>
-                <Icon name="copy" />
-                复制整组
-              </button>
-              <button
-                type="button"
-                class="dm-secondary-btn"
-                onClick={function () { void runSafely(function () { return handleHistoryFavorite(entry.id); }); }}
-              >
-                <Icon name="star" />
+              <Button icon="copy" onClick={function () { void copyProfile(entry.profile); }}>复制整组</Button>
+              <Button icon="star" onClick={function () { void runSafely(function () { return handleHistoryFavorite(entry.id); }); }}>
                 {favorited ? "查看常用数据" : "收藏"}
-              </button>
+              </Button>
             </>
           }
         >
@@ -548,14 +528,11 @@ export function App() {
     if (!systemsState.systems.length) {
       return (
         <EmptyState
-          icon="building-2"
+          icon="system"
           title="还没有系统"
           description="在目标网站的 place-fill 设置中点击「登记系统」，或在这里手动新增；多个环境可以归到同一个系统。"
         >
-          <button type="button" class="dm-primary-btn" onClick={openCreateSystem}>
-            <Icon name="plus" />
-            新增系统
-          </button>
+          <Button variant="primary" icon="plus" onClick={openCreateSystem}>新增系统</Button>
         </EmptyState>
       );
     }
@@ -597,7 +574,7 @@ export function App() {
       if (!records.history.length) {
         return (
           <EmptyState
-            icon="refresh-cw"
+            icon="history"
             title="还没有生成记录"
             description="在当前站点的插件面板里生成数据后，记录会出现在这里，可复制或收藏为常用数据。"
           />
@@ -629,10 +606,7 @@ export function App() {
           title="还没有常用数据"
           description="常用数据可在填表时优先推荐。你可以手动新增，或从生成记录中收藏。"
         >
-          <button type="button" class="dm-primary-btn" onClick={openCreate}>
-            <Icon name="plus" />
-            新增常用数据
-          </button>
+          <Button variant="primary" icon="plus" onClick={openCreate}>新增常用数据</Button>
         </EmptyState>
       );
     }
@@ -662,39 +636,31 @@ export function App() {
   }
 
   return (
-    <div class="dm-app">
+    <AppShell>
       <Header scope={scope} systems={systemsState.systems}>
         {view === "systems" ? (
-          <button type="button" class="dm-primary-btn" onClick={openCreateSystem}>
-            <Icon name="plus" />
-            新增系统
-          </button>
+          <Button variant="primary" icon="plus" onClick={openCreateSystem}>新增系统</Button>
         ) : null}
         {scope && view === "favorites" ? (
           <>
-            <button
-              type="button"
-              class="dm-ghost-btn"
+            <Button
+              variant="ghost"
+              icon="upload"
               title="从导出的 JSON 文件导入常用数据"
               onClick={function () { importInputRef.current?.click(); }}
             >
-              <Icon name="upload" />
               导入
-            </button>
-            <button
-              type="button"
-              class="dm-ghost-btn"
+            </Button>
+            <Button
+              variant="ghost"
+              icon="download"
               title="导出当前站点的常用数据"
               disabled={!records.favorites.length}
               onClick={handleExport}
             >
-              <Icon name="download" />
               导出
-            </button>
-            <button type="button" class="dm-primary-btn" onClick={openCreate}>
-              <Icon name="plus" />
-              新增
-            </button>
+            </Button>
+            <Button variant="primary" icon="plus" onClick={openCreate}>新增</Button>
             <input
               ref={importInputRef}
               type="file"
@@ -729,12 +695,13 @@ export function App() {
         }}
       >
         {scope || view === "systems" ? (
-          <SearchBox
-            inputRef={searchInputRef}
+          <SearchInput
+            id={SEARCH_INPUT_ID}
+            hotkey="/"
             value={query}
             onChange={setQuery}
-            placeholder={view === "systems" ? "搜索系统名称、环境…" : undefined}
-            label={view === "systems" ? "搜索系统" : undefined}
+            placeholder={view === "systems" ? "搜索系统名称、环境…" : "搜索姓名、手机号、身份证…"}
+            label={view === "systems" ? "搜索系统" : "搜索数据"}
           />
         ) : null}
         {scope && view !== "systems" ? (
@@ -751,9 +718,7 @@ export function App() {
         </section>
         {renderDrawer()}
       </div>
-      {toast ? (
-        <div class="dm-toast" role="status" data-tone={toast.tone} key={toast.id}>{toast.message}</div>
-      ) : null}
+      {toastNode}
       {copyTarget ? (
         <CopyToSitesDialog
           scope={scope}
@@ -780,6 +745,6 @@ export function App() {
         />
       ) : null}
       {confirmDialog}
-    </div>
+    </AppShell>
   );
 }

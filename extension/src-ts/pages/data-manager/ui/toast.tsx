@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import type { ShowToast, ToastController, ToastTone } from "./types";
 
-export type ToastTone = "info" | "success" | "warning" | "danger";
-export type ToastState = { id: number; message: string; tone: ToastTone } | null;
-export type ShowToast = (message: string, tone?: ToastTone) => void;
+type ToastState = { id: number; message: string; tone: ToastTone } | null;
 
 const TOAST_DURATION_MS = 2400;
 
-export function useToast(): { toast: ToastState; showToast: ShowToast } {
+export function useToast(): ToastController {
   const [toast, setToast] = useState<ToastState>(null);
   const timerRef = useRef<number | null>(null);
 
@@ -25,5 +24,9 @@ export function useToast(): { toast: ToastState; showToast: ShowToast } {
     };
   }, []);
 
-  return { toast, showToast };
+  const toastNode = toast ? (
+    <div class="dm-toast" role="status" data-tone={toast.tone} key={toast.id}>{toast.message}</div>
+  ) : null;
+
+  return { showToast, toastNode };
 }

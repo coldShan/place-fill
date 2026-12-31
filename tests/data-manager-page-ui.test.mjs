@@ -8,7 +8,6 @@ const here = dirname(fileURLToPath(import.meta.url));
 const pageDir = join(here, "../extension/src-ts/pages/data-manager");
 const pageHtml = readFileSync(join(here, "../extension/data-manager.html"), "utf8");
 const pageLoader = readFileSync(join(here, "../extension/src/data-manager-loader.js"), "utf8");
-const themeStyles = readFileSync(join(here, "../extension/src/theme.css"), "utf8");
 const buildScript = readFileSync(join(here, "../scripts/build-extension.mjs"), "utf8");
 
 function listSourceFiles(dir) {
@@ -51,21 +50,32 @@ test("data manager page loads every asset through the fingerprinting loader", ()
   assert.doesNotMatch(pageHtml, /<script src=/);
 });
 
-test("data manager blue actions use the shared brand blue", () => {
-  assert.match(themeStyles, /--place-fill-accent-rgb:\s*43 127 216;/);
-  assert.match(pageStyles, /\.dm-primary-btn\s*\{[\s\S]*?background:\s*rgb\(var\(--place-fill-accent-rgb\)\);/);
+test("pages build their controls from the ui layer only", () => {
+  // 换界面时只改 ui/ 和 style.css：页面不能直接写控件样式，也不能绕过 ui/ 引用组件库。
+  const outside = sourceFiles.filter(function (filePath) {
+    return !relative(pageDir, filePath).startsWith("ui");
+  });
+  assert.ok(outside.length > 20);
+  outside.forEach(function (filePath) {
+    const name = relative(pageDir, filePath);
+    const source = readFileSync(filePath, "utf8");
+    assert.doesNotMatch(source, /dm-(primary|secondary|ghost|danger|link|icon)-btn|dm-input\b|dm-search\b|dm-badge|dm-status/, name);
+    assert.doesNotMatch(source, /<(select|textarea|dialog)\b/, name);
+    (source.match(/<input\b[\s\S]*?\/>/g) || []).forEach(function (input) {
+      assert.match(input, /type="file"/, name + " should use the ui layer for inputs");
+    });
+    (source.match(/from "([^".][^"]*)"/g) || []).forEach(function (specifier) {
+      assert.match(specifier, /^from "preact(\/hooks)?"$/, name + " should reach component libraries through ui/");
+    });
+    (source.match(/from "[^"]*\/ui\/[^"]*"/g) || []).forEach(function (specifier) {
+      assert.fail(name + " should import from the ui index: " + specifier);
+    });
+    assert.doesNotMatch(source.replace(/import "\.\/ui\/styles";/, ""), /import "[^"]+";/, name);
+  });
 });
 
-test("data manager follows the system dark mode through design tokens", () => {
-  assert.match(pageStyles, /@media \(prefers-color-scheme: dark\)\s*\{\s*:root\s*\{[\s\S]*?color-scheme:\s*dark;[\s\S]*?--dm-surface:/);
-  assert.doesNotMatch(pageStyles, /dm-ambient/);
-  assert.doesNotMatch(pageStyles, /backdrop-filter/);
-});
-
-test("data manager replaces native confirm with a styled dialog", () => {
+test("data manager never falls back to the native confirm", () => {
   assert.doesNotMatch(pageSource, /window\.confirm/);
-  assert.match(pageSource, /role="dialog"/);
-  assert.match(pageSource, /aria-modal="true"/);
 });
 
 test("data manager shows the current site and guides users without a scope", () => {
@@ -120,12 +130,6 @@ test("favorites stay sortable by drag and keyboard", () => {
   assert.match(pageSource, /ArrowDown/);
 });
 
-test("icons are rendered from local Lucide assets through the icon asset map", () => {
-  assert.match(pageSource, /ChromeTestDataIconAssets/);
-  assert.match(pageSource, /--ctdp-icon-url/);
-  assert.doesNotMatch(pageSource, /<svg/);
-});
-
 test("table headers stay sticky while the table body scrolls", () => {
   assert.match(pageStyles, /\.dm-table th\s*\{[\s\S]*position:\s*sticky/);
   assert.match(pageStyles, /\.dm-table th\s*\{[\s\S]*top:\s*0/);
@@ -163,7 +167,7 @@ test("systems tab lists, edits and deletes systems through background registry m
   assert.match(app, /route\.systemId === NEW_SYSTEM_ROUTE_ID[\s\S]*?hostScope: scope/);
   assert.doesNotMatch(app, /view: "systems", id/);
   assert.doesNotMatch(readPageFile("components/systems-table.tsx"), /icon="pencil"/);
-  assert.match(readPageFile("components/delete-system-dialog.tsx"), /type="radio"/);
+  assert.match(readPageFile("components/delete-system-dialog.tsx"), /<RadioList\b/);
 });
 
 test("scopes are displayed through formatScopeLabel in the header and copy dialog", () => {

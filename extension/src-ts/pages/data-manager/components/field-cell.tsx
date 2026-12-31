@@ -1,7 +1,7 @@
 import type { ProfileFieldKey } from "../page-model";
 import { isMonospaceField } from "../lib/columns";
+import { Icon } from "../ui";
 import { Highlight } from "./highlight";
-import { Icon } from "./icon";
 
 export function FieldCell(props: {
   fieldKey: ProfileFieldKey;

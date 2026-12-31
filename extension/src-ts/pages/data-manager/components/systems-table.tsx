@@ -1,8 +1,8 @@
 import type { SystemProfile } from "../../../shared/system-scope";
 import { formatEnvironment, getSystemStatus, SYSTEM_STATUS_LABELS } from "../lib/systems";
 import type { SystemStats } from "../state/use-systems";
+import { IconButton, StatusTag } from "../ui";
 import { Highlight } from "./highlight";
-import { IconButton } from "./icon-button";
 
 export function SystemsTable(props: {
   systems: SystemProfile[];
@@ -65,14 +65,14 @@ export function SystemsTable(props: {
                 </td>
                 <td class="dm-col-number">{system.environments.length}</td>
                 <td>
-                  <span class={"dm-status is-" + status}>{SYSTEM_STATUS_LABELS[status]}</span>
+                  <StatusTag tone={status === "enabled" ? "success" : "neutral"}>{SYSTEM_STATUS_LABELS[status]}</StatusTag>
                 </td>
                 <td class="dm-col-number">{stats.favorites}</td>
                 <td class="dm-col-number">{stats.history}</td>
                 <td class="dm-col-number">{stats.annotations}</td>
                 <td class="dm-col-actions">
                   <div class="dm-row-actions">
-                    <IconButton icon="trash-2" label="删除" tone="danger" onClick={function () { props.onDelete(system.id); }} />
+                    <IconButton icon="trash" label="删除" tone="danger" onClick={function () { props.onDelete(system.id); }} />
                   </div>
                 </td>
               </tr>
