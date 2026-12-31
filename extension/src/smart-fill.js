@@ -437,9 +437,10 @@
         createHintGroup(110, offlineField.labels || []),
         createHintGroup(105, offlineField.labelledByTexts || []),
         createHintGroup(100, offlineField.ariaLabel),
+        // 表格里的字段名写在左边一格或列标题里，字段没有自己的标签时就当标签用
+        createHintGroup(hasOwnLabel ? 55 : 110, offlineField.tableHeaders || []),
         createHintGroup(90, [offlineField.name, offlineField.id]),
         createHintGroup(75, offlineField.placeholder),
-        createHintGroup(55, offlineField.tableHeaders || []),
         createHintGroup(45, offlineField.fieldsetLegends || [], true),
         createHintGroup(35, offlineField.sectionHeadings || [], true),
         createHintGroup(30, offlineField.siblingTexts || []),

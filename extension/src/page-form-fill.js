@@ -33,7 +33,7 @@
       : null;
     if (offlineField) {
       return [offlineField.name, offlineField.id, offlineField.ariaLabel, offlineField.placeholder]
-        .concat(offlineField.labels || [], offlineField.labelledByTexts || [])
+        .concat(offlineField.labels || [], offlineField.labelledByTexts || [], offlineField.tableHeaders || [])
         .join(" ");
     }
     const labels = Array.from(target.labels || []).map(function (label) {
