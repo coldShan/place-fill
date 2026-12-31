@@ -90,6 +90,21 @@ pnpm release:verify --carrier /tmp/place-fill-update.png
 - Do not edit `extension/generated/` by hand.
 - Do not install or download dependencies or assets without explicit user approval.
 
+## Branch Roles
+
+- `main` owns all functionality and the default look. Make every functional change here first, including data manager pages, shared logic and their tests.
+- `feat/animal-island-ui` is the Animal Island look on top of `main` and changes nothing else. It may only differ in:
+  - `extension/src-ts/pages/data-manager/ui/` component implementations and `ui/README.md` (never `ui/types.ts` or `ui/index.ts`), and `style.css` next to it
+  - `tests/data-manager-ui-layer.test.mjs` and `mock-form/index.html`
+  - the UI library dependencies (`package.json`, `pnpm-lock.yaml`) and their build setup (`tsconfig.json`, `scripts/build-extension.mjs`)
+  - the matching `extension/generated/data-manager.*` output and the few README.md / AGENTS.md lines that describe the look
+- If a change on `feat/animal-island-ui` needs anything outside that list, make it on `main` and sync it over.
+- Sync in one direction: merge `main` into `feat/animal-island-ui`. Do not merge it back into `main` unless the user explicitly asks.
+- When syncing:
+  - Resolve page, logic and test conflicts in favour of `main`; let `pnpm install` merge a conflicted `pnpm-lock.yaml`, and rebuild conflicted `extension/generated/` files with `pnpm build` instead of editing them.
+  - If `main` changed `ui/` or `style.css`, port the change to the Animal Island implementation in the same merge. Type checking does not report an ignored new prop, or a new component that arrives with the default look.
+  - Run `pnpm build`, `pnpm typecheck` and `pnpm test`, then confirm with `git diff --stat main` that only the files listed above differ.
+
 ## Architecture
 
 - Chrome injects the content-script bootstrap from `extension/manifest.json`; the rest of the content-script runtime is loaded on demand (see Content Script Load Order).
