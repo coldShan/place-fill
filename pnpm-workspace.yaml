@@ -1,2 +1,6 @@
 onlyBuiltDependencies:
   - esbuild
+
+# 依赖发布满 14 天（20160 分钟）才能安装，间接依赖也算。
+# 修安全漏洞的更新可以例外：只把具体版本写进 minimumReleaseAgeExclude，例如 foo@1.2.3。
+minimumReleaseAge: 20160
