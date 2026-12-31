@@ -44,7 +44,6 @@ export function useSystems(): SystemsState & {
   reload: () => Promise<void>;
   save: (system: SystemProfile) => Promise<{ ok: boolean; message?: string }>;
   remove: (id: string, targetScope: string) => Promise<void>;
-  dismiss: (id: string) => Promise<void>;
 } {
   const [state, setState] = useState<SystemsState>({ systems: [], enabledMap: {}, stats: {}, loaded: false });
   const latestRequestRef = useRef(0);
@@ -104,11 +103,5 @@ export function useSystems(): SystemsState & {
     await reload();
   }, [reload]);
 
-  const dismiss = useCallback(async function (id: string) {
-    const result = await systemCommands.dismiss(id);
-    if (!result.ok) throw new Error(result.message);
-    await reload();
-  }, [reload]);
-
-  return { ...state, reload, save, remove, dismiss };
+  return { ...state, reload, save, remove };
 }

@@ -213,7 +213,6 @@
     shadowMountApi,
     siteFeatureToggleApi,
     smartFillApi,
-    systemScopeApi,
     window
   });
 

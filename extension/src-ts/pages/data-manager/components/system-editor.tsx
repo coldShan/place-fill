@@ -1,4 +1,3 @@
-import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { SystemProfile } from "../../../shared/system-scope";
 import {
@@ -17,15 +16,16 @@ const NAME_MAX_LENGTH = 40;
 
 export function SystemEditor(props: {
   entry: SystemProfile | null;
+  /** `host:` scope of the page a new system is registered from; prefills its first environment. */
+  hostScope?: string;
   liveEntry?: SystemProfile | null;
   onLoadLatest?: () => void;
   onCancel: () => void;
   onSave: (draft: SystemDraft) => Promise<void>;
   onDirtyChange: (dirty: boolean) => void;
-  notice?: ComponentChildren;
 }) {
   const initialDraft = useMemo(function () {
-    return createSystemDraft(props.entry);
+    return createSystemDraft(props.entry, props.hostScope);
   }, [props.entry ? props.entry.id + ":" + props.entry.updatedAt : ""]);
   const [draft, setDraft] = useState<SystemDraft>(initialDraft);
   const [saving, setSaving] = useState(false);
@@ -59,12 +59,6 @@ export function SystemEditor(props: {
       document.removeEventListener("keydown", handleKeydown);
     };
   }, []);
-
-  function updateTitles(update: (titles: string[]) => string[]): void {
-    setDraft(function (current) {
-      return { ...current, titles: update(current.titles) };
-    });
-  }
 
   function updateEnvironment(index: number, patch: Partial<EnvironmentDraft>): void {
     setDraft(function (current) {
@@ -124,7 +118,6 @@ export function SystemEditor(props: {
             ) : null}
           </div>
         ) : null}
-        {props.notice}
         <section class="dm-detail-group">
           <h3 class="dm-detail-group-title">基本信息</h3>
           <label class="dm-form-field">
@@ -143,58 +136,14 @@ export function SystemEditor(props: {
           </label>
         </section>
         <section class="dm-detail-group is-compact">
-          <h3 class="dm-detail-group-title">标题关键词</h3>
-          <p class="dm-form-hint">页面标题包含任一关键词时归入该系统。「Vite App」等通用标题不能作为关键词。</p>
-          {draft.titles.map(function (title, index) {
-            return (
-              <div class="dm-row-field" key={index}>
-                <input
-                  class="dm-input"
-                  type="text"
-                  value={title}
-                  placeholder="如：客户管理"
-                  aria-label={"标题关键词 " + (index + 1)}
-                  onInput={function (event) {
-                    const value = event.currentTarget.value;
-                    updateTitles(function (titles) {
-                      return titles.map(function (item, position) { return position === index ? value : item; });
-                    });
-                  }}
-                />
-                <IconButton
-                  icon="x"
-                  label="删除关键词"
-                  onClick={function () {
-                    updateTitles(function (titles) {
-                      return titles.filter(function (_item, position) { return position !== index; });
-                    });
-                  }}
-                />
-              </div>
-            );
-          })}
-          <div>
-            <button
-              type="button"
-              class="dm-ghost-btn is-small"
-              onClick={function () { updateTitles(function (titles) { return titles.concat(""); }); }}
-            >
-              <Icon name="plus" />
-              添加关键词
-            </button>
-          </div>
-        </section>
-        <section class="dm-detail-group is-compact">
           <h3 class="dm-detail-group-title">环境</h3>
+          <p class="dm-form-hint">页面地址与任一环境的全部已填字段一致时归入该系统；同时符合多个系统时，填写条件更多的优先。</p>
           {draft.environments.map(function (environment, index) {
             const prefix = "dm-env-" + index;
             return (
               <div class="dm-env-card" key={index} data-env-index={index}>
                 <div class="dm-env-card-head">
-                  <span class="dm-env-card-title">
-                    环境 {index + 1}
-                    {environment.autoAdded ? <span class="dm-badge">自动</span> : null}
-                  </span>
+                  <span class="dm-env-card-title">环境 {index + 1}</span>
                   <IconButton
                     icon="trash-2"
                     label={"删除环境 " + (index + 1)}
@@ -229,7 +178,7 @@ export function SystemEditor(props: {
                       type="text"
                       inputMode="numeric"
                       value={environment.port}
-                      placeholder="可留空"
+                      placeholder="留空表示默认端口"
                       onInput={function (event) { updateEnvironment(index, { port: event.currentTarget.value }); }}
                     />
                   </div>
@@ -246,7 +195,7 @@ export function SystemEditor(props: {
                   </div>
                 </div>
                 <div class="dm-form-field">
-                  <span class="dm-form-label">标识参数（可选）</span>
+                  <span class="dm-form-label">标识参数 query（可选）</span>
                   {environment.query.map(function (row, rowIndex) {
                     return (
                       <div class="dm-query-row" key={rowIndex}>

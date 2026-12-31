@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { hasLegacyScopeData, migrateLegacyScopes } from "../extension/src-ts/shared/scope-migration";
-import { SITE_FEATURE_STORAGE_KEY } from "../extension/src-ts/shared/system-registry";
+import { SITE_FEATURE_STORAGE_KEY, SYSTEM_PROFILES_STORAGE_KEY } from "../extension/src-ts/shared/system-registry";
 import {
   FAVORITE_PROFILES_STORAGE_KEY,
   GENERATED_PROFILES_STORAGE_KEY,
@@ -59,7 +59,7 @@ function history(id: string, createdAt: number, index: number) {
   return { id, createdAt: String(createdAt), profile: profile(index) };
 }
 
-test("migrates favorites and history from hostnames to fallback scopes", async () => {
+test("migrates favorites and history from hostnames to port-less legacy scopes", async () => {
   const { env, storageArea } = createEnv({
     [FAVORITE_PROFILES_STORAGE_KEY]: {
       "example.com": [favorite("f1", 1)],
@@ -78,28 +78,30 @@ test("migrates favorites and history from hostnames to fallback scopes", async (
   assert.equal(result.changed, true);
   const favorites = storageArea.state[FAVORITE_PROFILES_STORAGE_KEY] as Record<string, { id: string }[]>;
   assert.deepEqual(Object.keys(favorites).sort(), [
-    "host:192.168.1.2",
-    "host:example.com",
     "legacy:127.0.0.1",
+    "legacy:192.168.1.2",
+    "legacy:example.com",
     "legacy:localhost"
   ]);
-  assert.equal(favorites["host:example.com"]![0]!.id, "f1");
+  assert.equal(favorites["legacy:example.com"]![0]!.id, "f1");
   assert.equal(favorites["legacy:localhost"]![0]!.id, "f3");
   const generated = storageArea.state[GENERATED_PROFILES_STORAGE_KEY] as Record<string, { id: string }[]>;
-  assert.deepEqual(Object.keys(generated).sort(), ["host:example.com", "legacy:localhost"]);
+  assert.deepEqual(Object.keys(generated).sort(), ["legacy:example.com", "legacy:localhost"]);
+  // Remote hosts get a switch entry even without an old one: it is what lets ports inherit the data.
+  assert.deepEqual(storageArea.state[SITE_FEATURE_STORAGE_KEY], { "legacy:example.com": false, "legacy:192.168.1.2": false });
 });
 
-test("merges legacy records into an existing new-format scope", async () => {
+test("merges legacy records into an existing legacy scope", async () => {
   const history30 = Array.from({ length: MAX_GENERATED_RECORDS }, (_, index) =>
     history("n" + index, 1000 + index, index)
   );
   const { env, storageArea } = createEnv({
     [FAVORITE_PROFILES_STORAGE_KEY]: {
-      "host:example.com": [favorite("new1", 1), favorite("new2", 2)],
+      "legacy:example.com": [favorite("new1", 1), favorite("new2", 2)],
       "example.com": [favorite("old-dup", 1), favorite("old-unique", 3)]
     },
     [GENERATED_PROFILES_STORAGE_KEY]: {
-      "host:example.com": history30,
+      "legacy:example.com": history30,
       "example.com": [history("old-newest", 5000, 40), history("old-oldest", 1, 41)]
     }
   });
@@ -107,16 +109,16 @@ test("merges legacy records into an existing new-format scope", async () => {
   await migrateLegacyScopes(env);
 
   const favorites = storageArea.state[FAVORITE_PROFILES_STORAGE_KEY] as Record<string, { id: string }[]>;
-  assert.deepEqual(Object.keys(favorites), ["host:example.com"]);
+  assert.deepEqual(Object.keys(favorites), ["legacy:example.com"]);
   assert.deepEqual(
-    favorites["host:example.com"]!.map((entry) => entry.id),
+    favorites["legacy:example.com"]!.map((entry) => entry.id),
     ["new1", "new2", "old-unique"]
   );
   const generated = storageArea.state[GENERATED_PROFILES_STORAGE_KEY] as Record<string, { id: string }[]>;
-  assert.deepEqual(Object.keys(generated), ["host:example.com"]);
-  assert.equal(generated["host:example.com"]!.length, MAX_GENERATED_RECORDS);
-  assert.equal(generated["host:example.com"]![0]!.id, "old-newest");
-  assert.equal(generated["host:example.com"]!.some((entry) => entry.id === "old-oldest"), false);
+  assert.deepEqual(Object.keys(generated), ["legacy:example.com"]);
+  assert.equal(generated["legacy:example.com"]!.length, MAX_GENERATED_RECORDS);
+  assert.equal(generated["legacy:example.com"]![0]!.id, "old-newest");
+  assert.equal(generated["legacy:example.com"]!.some((entry) => entry.id === "old-oldest"), false);
 });
 
 test("migrates feature toggles and keeps existing new-format values", async () => {
@@ -125,9 +127,9 @@ test("migrates feature toggles and keeps existing new-format values", async () =
   });
   await migrateLegacyScopes(env);
   assert.deepEqual(storageArea.state[SITE_FEATURE_STORAGE_KEY], {
-    "host:example.com": true,
+    "legacy:example.com": true,
     "legacy:localhost": true,
-    "host:192.168.1.2": false
+    "legacy:192.168.1.2": false
   });
 
   const mixed = createEnv({
@@ -136,6 +138,7 @@ test("migrates feature toggles and keeps existing new-format values", async () =
   await migrateLegacyScopes(mixed.env);
   assert.deepEqual(mixed.storageArea.state[SITE_FEATURE_STORAGE_KEY], {
     "host:example.com": false,
+    "legacy:example.com": true,
     "system:s1": true
   });
 });
@@ -287,6 +290,64 @@ test("is idempotent and never writes when nothing is legacy", async () => {
   assert.deepEqual(second, { changed: false });
   assert.equal(storageArea.setCalls.length, 0);
   assert.equal(JSON.stringify(storageArea.state), snapshot);
+});
+
+test("strips title-recognition fields and turns the shared remote scopes into legacy data", async () => {
+  const stored = {
+    id: "s1",
+    name: "用户列表",
+    titles: ["用户列表"],
+    environments: [{ id: "e1", hostname: "10.0.0.5", port: "8080", query: { app: "a" }, lastPath: "crm", autoAdded: true, createdAt: 3 }],
+    anomalies: [{ titleSystemId: "s2", url: "http://10.0.0.5/x", at: 1 }],
+    createdAt: 1,
+    updatedAt: 2
+  };
+  const { env, storageArea } = createEnv({
+    [SYSTEM_PROFILES_STORAGE_KEY]: [stored],
+    [SITE_FEATURE_STORAGE_KEY]: { "system:s1": true, "host:10.0.0.6": true, "host:localhost:5173": false },
+    [FAVORITE_PROFILES_STORAGE_KEY]: { "system:s1": [favorite("f1", 1)], "host:10.0.0.6": [favorite("f2", 2)] },
+    [OVERRIDES_KEY]: { "host:10.0.0.7::top::fp": "email", "host:localhost:5173::top::fp": "mobile" }
+  });
+  assert.equal(hasLegacyScopeData(SYSTEM_PROFILES_STORAGE_KEY, [stored]), true);
+
+  assert.deepEqual(await migrateLegacyScopes(env), { changed: true });
+
+  assert.deepEqual(storageArea.state[SYSTEM_PROFILES_STORAGE_KEY], [
+    {
+      id: "s1",
+      name: "用户列表",
+      environments: [{ id: "e1", hostname: "10.0.0.5", port: "8080", query: { app: "a" }, lastPath: "crm", createdAt: 3 }],
+      createdAt: 1,
+      updatedAt: 2
+    }
+  ]);
+  assert.equal(hasLegacyScopeData(SYSTEM_PROFILES_STORAGE_KEY, storageArea.state[SYSTEM_PROFILES_STORAGE_KEY]), false);
+  assert.deepEqual(Object.keys(storageArea.state[FAVORITE_PROFILES_STORAGE_KEY] as object).sort(), ["legacy:10.0.0.6", "system:s1"]);
+  assert.deepEqual(storageArea.state[OVERRIDES_KEY], {
+    "legacy:10.0.0.7::top::fp": "email",
+    "host:localhost:5173::top::fp": "mobile"
+  });
+  assert.deepEqual(storageArea.state[SITE_FEATURE_STORAGE_KEY], {
+    "system:s1": true,
+    "host:localhost:5173": false,
+    "legacy:10.0.0.6": true,
+    "legacy:10.0.0.7": false
+  });
+
+  storageArea.setCalls.length = 0;
+  assert.deepEqual(await migrateLegacyScopes(env), { changed: false });
+  assert.equal(storageArea.setCalls.length, 0);
+});
+
+test("remote annotations keep the port of their old origin", async () => {
+  const { env, storageArea } = createEnv({
+    [OVERRIDES_KEY]: { "http://10.0.0.5:8080/crm::top::fp": "email", "http://10.0.0.5:8081::top::fp": "mobile" }
+  });
+  await migrateLegacyScopes(env);
+  assert.deepEqual(storageArea.state[OVERRIDES_KEY], {
+    "host:10.0.0.5:8080::top::fp": "email",
+    "host:10.0.0.5:8081::top::fp": "mobile"
+  });
 });
 
 test("does nothing on empty storage or without a storage area", async () => {

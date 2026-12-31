@@ -3,6 +3,9 @@ import { normalizeScopeKey } from "./data-records";
 export const DATA_MANAGER_PAGE_PATH = "data-manager.html";
 export const DATA_MANAGER_VIEWS = ["favorites", "history", "systems"] as const;
 
+/** `system` route value that opens the editor for a system still to be registered. */
+export const NEW_SYSTEM_ROUTE_ID = "new";
+
 export type DataManagerView = (typeof DATA_MANAGER_VIEWS)[number];
 
 export function normalizeDataManagerView(value: string | null | undefined): DataManagerView {

@@ -741,6 +741,7 @@ async function importFavoriteProfiles(scope, inputs, env) {
   return { created, skipped };
 }
 const DATA_MANAGER_PAGE_PATH = "data-manager.html";
+const NEW_SYSTEM_ROUTE_ID = "new";
 function normalizeDataManagerView(value) {
   const normalized = String(value || "").trim().toLowerCase();
   if (normalized === "history" || normalized === "systems") return normalized;
@@ -982,7 +983,6 @@ function planImport(existing, incoming) {
   });
   return { toCreate, duplicates };
 }
-const GENERIC_TITLES = ["vite app", "react app", "vue app", "document", "untitled"];
 const FILE_SCOPE = "file:local";
 const SCOPE_PREFIXES = ["system:", "host:", "legacy:", "file:"];
 const IPV4_PATTERN = /^\d{1,3}(?:\.\d{1,3}){3}$/;
@@ -1012,15 +1012,22 @@ function encodeHostname(hostname) {
   return "v6-" + bare.replace(/:/g, "-");
 }
 function getFallbackScope(info) {
-  const kind = classifyHost(info.hostname);
-  if (kind === "none") {
+  if (classifyHost(info.hostname) === "none") {
     return FILE_SCOPE;
   }
-  const encoded = encodeHostname(info.hostname);
-  if (kind === "local" && info.port) {
-    return "host:" + encoded + ":" + info.port;
+  return "host:" + encodeHostname(info.hostname) + (info.port ? ":" + info.port : "");
+}
+function parseHostScope(scope) {
+  const parsed = parseScopeKey(scope);
+  if (!parsed || parsed.kind !== "host" || !parsed.value) {
+    return null;
   }
-  return "host:" + encoded;
+  const colon = parsed.value.indexOf(":");
+  const encoded = colon === -1 ? parsed.value : parsed.value.slice(0, colon);
+  return {
+    hostname: encoded.startsWith("v6-") ? "[" + encoded.slice(3).replace(/-/g, ":") + "]" : encoded,
+    port: colon === -1 ? "" : parsed.value.slice(colon + 1)
+  };
 }
 function buildSystemScope(id) {
   return "system:" + id;
@@ -1035,19 +1042,77 @@ function parseScopeKey(scope) {
   }
   return null;
 }
-function isGenericTitle(title) {
-  const normalized = String(title || "").trim().toLowerCase();
-  return normalized === "" || GENERIC_TITLES.indexOf(normalized) !== -1;
-}
-function findOwningSystem(systems, hostname, port) {
-  const local = classifyHost(hostname) === "local";
-  const encoded = encodeHostname(hostname);
-  const owners = systems.filter(function(system) {
-    return system.environments.some(function(environment) {
-      return encodeHostname(environment.hostname) === encoded && (!local || (environment.port || "") === port);
-    });
+function readPageInfo(loc) {
+  const query = {};
+  new URLSearchParams(loc.search || "").forEach(function(value, key) {
+    query[key] = value;
   });
-  return owners.length === 1 ? owners[0] : null;
+  const segments = String(loc.pathname || "").split("/").filter(Boolean);
+  return {
+    protocol: loc.protocol,
+    hostname: normalizeHostname(loc.hostname),
+    port: loc.port || "",
+    query,
+    lastPath: segments.length ? segments[segments.length - 1] : ""
+  };
+}
+const DEFAULT_PORTS = { "http:": "80", "https:": "443" };
+function isSameHostAndPort(environment, info) {
+  if (encodeHostname(environment.hostname) !== encodeHostname(info.hostname)) {
+    return false;
+  }
+  const port = environment.port || "";
+  return port === (info.port || "") || !info.port && port === DEFAULT_PORTS[info.protocol];
+}
+function environmentMatches(environment, info) {
+  if (!isSameHostAndPort(environment, info)) {
+    return false;
+  }
+  const required = environment.query || {};
+  for (const key of Object.keys(required)) {
+    if (info.query[key] !== required[key]) {
+      return false;
+    }
+  }
+  return !environment.lastPath || environment.lastPath === info.lastPath;
+}
+function environmentConditionCount(environment) {
+  return Object.keys(environment.query || {}).length + (environment.lastPath ? 1 : 0);
+}
+function findBestEnvironmentMatches(systems, info) {
+  let best = [];
+  let conditions = -1;
+  for (const candidate of systems) {
+    for (const environment of candidate.environments) {
+      if (!environmentMatches(environment, info)) {
+        continue;
+      }
+      const count = environmentConditionCount(environment);
+      if (count > conditions) {
+        best = [candidate];
+        conditions = count;
+      } else if (count === conditions && best.indexOf(candidate) === -1) {
+        best.push(candidate);
+      }
+    }
+  }
+  return { systems: best, conditions };
+}
+function decideScope(input) {
+  const { systems, info } = input;
+  if (classifyHost(info.hostname) === "none") {
+    return { action: "fallback", candidateIds: [] };
+  }
+  const match = findBestEnvironmentMatches(systems, info);
+  if (match.systems.length === 1) {
+    return { action: "use", systemId: match.systems[0].id };
+  }
+  return {
+    action: "fallback",
+    candidateIds: match.systems.map(function(item) {
+      return item.id;
+    })
+  };
 }
 function parseScopeInput(input, currentScope, systems = []) {
   const raw = String(input || "").trim();
@@ -1062,8 +1127,9 @@ function parseScopeInput(input, currentScope, systems = []) {
   if (!url || !hostname || !hostname.includes(".") && classifyHost(hostname) !== "local") {
     return { scope: "", error: "请输入有效的域名，例如 test.example.com" };
   }
-  const owner = findOwningSystem(systems, hostname, url.port);
-  const scope = owner ? buildSystemScope(owner.id) : getFallbackScope({ protocol: url.protocol, hostname, port: url.port });
+  const info = readPageInfo(url);
+  const decision = decideScope({ systems, info });
+  const scope = decision.action === "use" ? buildSystemScope(decision.systemId) : getFallbackScope(info);
   if (scope === normalizeScopeKey(currentScope)) return { scope: "", error: "不能复制到当前站点" };
   return { scope, error: "" };
 }
@@ -1172,35 +1238,19 @@ function normalizeEnvironment(raw) {
     port: text(record.port),
     query,
     lastPath: text(record.lastPath),
-    autoAdded: record.autoAdded === true,
     createdAt: Number(record.createdAt) || 0
   };
-}
-function normalizeAnomaly(raw) {
-  const record = asRecord(raw);
-  const titleSystemId = text(record.titleSystemId);
-  const url = text(record.url);
-  if (!titleSystemId || !url) return null;
-  return { titleSystemId, url, at: Number(record.at) || 0 };
 }
 function normalizeSystemProfile(raw) {
   const record = asRecord(raw);
   const id = text(record.id).trim();
   if (!id) return null;
-  const environments = (Array.isArray(record.environments) ? record.environments : []).map(normalizeEnvironment).filter(function(item) {
-    return item !== null;
-  });
-  const anomalies = (Array.isArray(record.anomalies) ? record.anomalies : []).map(normalizeAnomaly).filter(function(item) {
-    return item !== null;
-  });
   return {
     id,
     name: text(record.name),
-    titles: (Array.isArray(record.titles) ? record.titles : []).filter(function(item) {
-      return typeof item === "string";
+    environments: (Array.isArray(record.environments) ? record.environments : []).map(normalizeEnvironment).filter(function(item) {
+      return item !== null;
     }),
-    environments,
-    anomalies,
     createdAt: Number(record.createdAt) || 0,
     updatedAt: Number(record.updatedAt) || 0
   };
@@ -1214,30 +1264,27 @@ async function readSystems(env) {
 }
 const SYSTEM_STATUS_LABELS = {
   enabled: "启用",
-  disabled: "已停用",
-  anomaly: "异常"
+  disabled: "已停用"
 };
 const HOSTNAME_PATTERN = /^(?:\[[0-9a-f:]+\]|[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)$/;
 const PORT_PATTERN = /^\d{1,5}$/;
 function getSystemStatus(system, enabledMap) {
-  if (system.anomalies.length > 0) return "anomaly";
   return enabledMap["system:" + system.id] === true ? "enabled" : "disabled";
 }
 function getSystemRouteParam(view, selectedSystemId, pendingRouteSystemId) {
   if (view !== "systems") return "";
   return selectedSystemId || pendingRouteSystemId || "";
 }
-function formatEnvironmentHost(environment) {
-  return environment.hostname + (environment.port ? ":" + environment.port : "");
+function formatEnvironment(environment) {
+  const query = Object.keys(environment.query).map(function(key) {
+    return key + "=" + environment.query[key];
+  });
+  return environment.hostname + (environment.port ? ":" + environment.port : "") + (environment.lastPath ? "/…/" + environment.lastPath : "") + (query.length ? "?" + query.join("&") : "");
 }
 function matchesSystemQuery(system, query) {
   const tokens = tokenizeQuery(query);
   if (!tokens.length) return true;
-  const haystack = [system.name].concat(system.titles).concat(
-    system.environments.map(function(environment) {
-      return formatEnvironmentHost(environment);
-    })
-  ).join("\n").toLowerCase();
+  const haystack = [system.name].concat(system.environments.map(formatEnvironment)).join("\n").toLowerCase();
   return tokens.every(function(token) {
     return haystack.includes(token);
   });
@@ -1275,28 +1322,20 @@ function createEnvironmentDraft(environment) {
     query: environment ? Object.keys(environment.query).map(function(key) {
       return { key, value: environment.query[key] || "" };
     }) : [],
-    autoAdded: environment ? environment.autoAdded : false,
     createdAt: environment ? environment.createdAt : 0
   };
 }
 function createBlankEnvironmentDraft() {
   return createEnvironmentDraft(null);
 }
-function createSystemDraft(system) {
-  if (!system) return { name: "", titles: [], environments: [createEnvironmentDraft(null)] };
+function createSystemDraft(system, hostScope = "") {
+  if (!system) {
+    return { name: "", environments: [{ ...createEnvironmentDraft(null), ...parseHostScope(hostScope) }] };
+  }
   return {
     name: system.name,
-    titles: system.titles.slice(),
     environments: system.environments.map(createEnvironmentDraft)
   };
-}
-function cleanTitles(titles) {
-  const result = [];
-  titles.forEach(function(title) {
-    const value = title.trim();
-    if (value && !result.includes(value)) result.push(value);
-  });
-  return result;
 }
 function cleanLastPath(value) {
   return value.trim().replace(/^\/+|\/+$/g, "");
@@ -1310,8 +1349,6 @@ function cleanQuery(rows) {
 }
 function validateSystemDraft(draft) {
   if (!draft.name.trim()) return "请填写系统名称";
-  const generic = cleanTitles(draft.titles).find(isGenericTitle);
-  if (generic) return "「" + generic + "」属于通用标题，不能作为标题关键词";
   if (!draft.environments.length) return "至少需要一条环境记录";
   for (let index = 0; index < draft.environments.length; index += 1) {
     const environment = draft.environments[index];
@@ -1337,7 +1374,6 @@ function buildSystemFromDraft(draft, existing, options = {}) {
   return {
     id: existing ? existing.id : createId2(),
     name: draft.name.trim(),
-    titles: cleanTitles(draft.titles),
     environments: draft.environments.map(function(environment) {
       const query = {};
       cleanQuery(environment.query).forEach(function(row) {
@@ -1350,11 +1386,9 @@ function buildSystemFromDraft(draft, existing, options = {}) {
         port: environment.port.trim(),
         query,
         lastPath: cleanLastPath(environment.lastPath),
-        autoAdded: isNew ? false : environment.autoAdded,
         createdAt: isNew ? now : environment.createdAt
       };
     }),
-    anomalies: existing ? existing.anomalies : [],
     createdAt: existing ? existing.createdAt : now,
     updatedAt: existing ? existing.updatedAt : now
   };
@@ -1362,7 +1396,6 @@ function buildSystemFromDraft(draft, existing, options = {}) {
 function canonicalDraft(draft) {
   return JSON.stringify({
     name: draft.name.trim(),
-    titles: cleanTitles(draft.titles),
     environments: draft.environments.map(function(environment) {
       return {
         id: environment.id,
@@ -2467,41 +2500,10 @@ function SearchBox(props) {
     ) : /* @__PURE__ */ u$1("kbd", { class: "dm-kbd", "aria-hidden": "true", children: "/" })
   ] });
 }
-function SystemAnomalies(props) {
-  const { system } = props;
-  if (!system.anomalies.length) return null;
-  function titleSystemName(id) {
-    const found = props.systems.find(function(item) {
-      return item.id === id;
-    });
-    return found ? found.name || "未命名系统" : DELETED_SYSTEM_LABEL;
-  }
-  return /* @__PURE__ */ u$1("section", { class: "dm-detail-group", children: [
-    /* @__PURE__ */ u$1("h3", { class: "dm-detail-group-title", children: "异常提醒" }),
-    /* @__PURE__ */ u$1("div", { class: "dm-banner is-warning dm-anomaly-banner", role: "alert", children: [
-      /* @__PURE__ */ u$1(Icon, { name: "circle-alert" }),
-      /* @__PURE__ */ u$1("span", { class: "dm-banner-text", children: "以下页面所在的域名属于本系统，但页面标题命中了其他系统，可能需要调整归属。" }),
-      /* @__PURE__ */ u$1("button", { type: "button", class: "dm-link-btn", onClick: function() {
-        props.onDismiss(system.id);
-      }, children: "忽略" })
-    ] }),
-    /* @__PURE__ */ u$1("ul", { class: "dm-anomaly-list", children: system.anomalies.map(function(anomaly) {
-      return /* @__PURE__ */ u$1("li", { class: "dm-anomaly-item", children: [
-        /* @__PURE__ */ u$1("span", { class: "dm-anomaly-title", children: [
-          "标题命中「",
-          titleSystemName(anomaly.titleSystemId),
-          "」"
-        ] }),
-        /* @__PURE__ */ u$1("span", { class: "dm-anomaly-url", title: anomaly.url, children: anomaly.url }),
-        /* @__PURE__ */ u$1("span", { class: "dm-anomaly-time", children: formatDisplayTime(String(anomaly.at)) })
-      ] }, anomaly.titleSystemId + anomaly.url);
-    }) })
-  ] });
-}
 const NAME_MAX_LENGTH = 40;
 function SystemEditor(props) {
   const initialDraft = b(function() {
-    return createSystemDraft(props.entry);
+    return createSystemDraft(props.entry, props.hostScope);
   }, [props.entry ? props.entry.id + ":" + props.entry.updatedAt : ""]);
   const [draft, setDraft] = d(initialDraft);
   const [saving, setSaving] = d(false);
@@ -2531,11 +2533,6 @@ function SystemEditor(props) {
       document.removeEventListener("keydown", handleKeydown);
     };
   }, []);
-  function updateTitles(update) {
-    setDraft(function(current) {
-      return { ...current, titles: update(current.titles) };
-    });
-  }
   function updateEnvironment(index, patch) {
     setDraft(function(current) {
       return {
@@ -2588,7 +2585,6 @@ function SystemEditor(props) {
               /* @__PURE__ */ u$1("span", { class: "dm-banner-text", children: "这个系统已在其他页面更新，保存将覆盖那次修改。" }),
               props.onLoadLatest ? /* @__PURE__ */ u$1("button", { type: "button", class: "dm-link-btn", onClick: props.onLoadLatest, children: "载入最新" }) : null
             ] }) : null,
-            props.notice,
             /* @__PURE__ */ u$1("section", { class: "dm-detail-group", children: [
               /* @__PURE__ */ u$1("h3", { class: "dm-detail-group-title", children: "基本信息" }),
               /* @__PURE__ */ u$1("label", { class: "dm-form-field", children: [
@@ -2612,71 +2608,15 @@ function SystemEditor(props) {
               ] })
             ] }),
             /* @__PURE__ */ u$1("section", { class: "dm-detail-group is-compact", children: [
-              /* @__PURE__ */ u$1("h3", { class: "dm-detail-group-title", children: "标题关键词" }),
-              /* @__PURE__ */ u$1("p", { class: "dm-form-hint", children: "页面标题包含任一关键词时归入该系统。「Vite App」等通用标题不能作为关键词。" }),
-              draft.titles.map(function(title, index) {
-                return /* @__PURE__ */ u$1("div", { class: "dm-row-field", children: [
-                  /* @__PURE__ */ u$1(
-                    "input",
-                    {
-                      class: "dm-input",
-                      type: "text",
-                      value: title,
-                      placeholder: "如：客户管理",
-                      "aria-label": "标题关键词 " + (index + 1),
-                      onInput: function(event) {
-                        const value = event.currentTarget.value;
-                        updateTitles(function(titles) {
-                          return titles.map(function(item, position) {
-                            return position === index ? value : item;
-                          });
-                        });
-                      }
-                    }
-                  ),
-                  /* @__PURE__ */ u$1(
-                    IconButton,
-                    {
-                      icon: "x",
-                      label: "删除关键词",
-                      onClick: function() {
-                        updateTitles(function(titles) {
-                          return titles.filter(function(_item, position) {
-                            return position !== index;
-                          });
-                        });
-                      }
-                    }
-                  )
-                ] }, index);
-              }),
-              /* @__PURE__ */ u$1("div", { children: /* @__PURE__ */ u$1(
-                "button",
-                {
-                  type: "button",
-                  class: "dm-ghost-btn is-small",
-                  onClick: function() {
-                    updateTitles(function(titles) {
-                      return titles.concat("");
-                    });
-                  },
-                  children: [
-                    /* @__PURE__ */ u$1(Icon, { name: "plus" }),
-                    "添加关键词"
-                  ]
-                }
-              ) })
-            ] }),
-            /* @__PURE__ */ u$1("section", { class: "dm-detail-group is-compact", children: [
               /* @__PURE__ */ u$1("h3", { class: "dm-detail-group-title", children: "环境" }),
+              /* @__PURE__ */ u$1("p", { class: "dm-form-hint", children: "页面地址与任一环境的全部已填字段一致时归入该系统；同时符合多个系统时，填写条件更多的优先。" }),
               draft.environments.map(function(environment, index) {
                 const prefix = "dm-env-" + index;
                 return /* @__PURE__ */ u$1("div", { class: "dm-env-card", "data-env-index": index, children: [
                   /* @__PURE__ */ u$1("div", { class: "dm-env-card-head", children: [
                     /* @__PURE__ */ u$1("span", { class: "dm-env-card-title", children: [
                       "环境 ",
-                      index + 1,
-                      environment.autoAdded ? /* @__PURE__ */ u$1("span", { class: "dm-badge", children: "自动" }) : null
+                      index + 1
                     ] }),
                     /* @__PURE__ */ u$1(
                       IconButton,
@@ -2724,7 +2664,7 @@ function SystemEditor(props) {
                           type: "text",
                           inputMode: "numeric",
                           value: environment.port,
-                          placeholder: "可留空",
+                          placeholder: "留空表示默认端口",
                           onInput: function(event) {
                             updateEnvironment(index, { port: event.currentTarget.value });
                           }
@@ -2749,7 +2689,7 @@ function SystemEditor(props) {
                     ] })
                   ] }),
                   /* @__PURE__ */ u$1("div", { class: "dm-form-field", children: [
-                    /* @__PURE__ */ u$1("span", { class: "dm-form-label", children: "标识参数（可选）" }),
+                    /* @__PURE__ */ u$1("span", { class: "dm-form-label", children: "标识参数 query（可选）" }),
                     environment.query.map(function(row, rowIndex) {
                       return /* @__PURE__ */ u$1("div", { class: "dm-query-row", children: [
                         /* @__PURE__ */ u$1(
@@ -2859,6 +2799,7 @@ function SystemsTable(props) {
     ] }) }),
     /* @__PURE__ */ u$1("tbody", { children: props.systems.map(function(system) {
       const status = getSystemStatus(system, props.enabledMap);
+      const environments = system.environments.map(formatEnvironment).join("、");
       const stats = props.stats[system.id] || { favorites: 0, history: 0, annotations: 0 };
       return /* @__PURE__ */ u$1(
         "tr",
@@ -2875,7 +2816,7 @@ function SystemsTable(props) {
           children: [
             /* @__PURE__ */ u$1("td", { children: /* @__PURE__ */ u$1("div", { class: "dm-title-cell", children: [
               /* @__PURE__ */ u$1("span", { class: "dm-title-text", children: /* @__PURE__ */ u$1(Highlight, { text: system.name || "未命名系统", query: props.query }) }),
-              system.titles.length ? /* @__PURE__ */ u$1("span", { class: "dm-title-note", title: system.titles.join("、"), children: /* @__PURE__ */ u$1(Highlight, { text: system.titles.join("、"), query: props.query }) }) : null
+              environments ? /* @__PURE__ */ u$1("span", { class: "dm-title-note", title: environments, children: /* @__PURE__ */ u$1(Highlight, { text: environments, query: props.query }) }) : null
             ] }) }),
             /* @__PURE__ */ u$1("td", { children: /* @__PURE__ */ u$1("div", { class: "dm-id-cell", children: [
               /* @__PURE__ */ u$1("span", { class: "dm-cell-value is-mono", title: system.id, children: system.id }),
@@ -3093,9 +3034,6 @@ function createSystemCommands(send) {
     },
     remove(id, targetScope) {
       return run({ type: "delete-system", id, targetScope }, "删除失败，请重试");
-    },
-    dismiss(systemId) {
-      return run({ type: "dismiss-anomalies", systemId }, "操作失败，请重试");
     }
   };
 }
@@ -3181,12 +3119,7 @@ function useSystems() {
     if (!result.ok) throw new Error(result.message);
     await reload();
   }, [reload]);
-  const dismiss = j(async function(id) {
-    const result = await systemCommands.dismiss(id);
-    if (!result.ok) throw new Error(result.message);
-    await reload();
-  }, [reload]);
-  return { ...state, reload, save, remove, dismiss };
+  return { ...state, reload, save, remove };
 }
 const TOAST_DURATION_MS = 2400;
 function useToast() {
@@ -3274,6 +3207,10 @@ function App() {
   A(function() {
     if (routeSystemHandledRef.current || !route.systemId || route.view !== "systems" || !systemsState.loaded) return;
     routeSystemHandledRef.current = true;
+    if (route.systemId === NEW_SYSTEM_ROUTE_ID) {
+      setDrawer({ mode: "system-edit", snapshot: null, hostScope: scope });
+      return;
+    }
     const target = systemsState.systems.find(function(system) {
       return system.id === route.systemId;
     });
@@ -3536,6 +3473,7 @@ function App() {
         SystemEditor,
         {
           entry: snapshot,
+          hostScope: drawer.hostScope,
           liveEntry: snapshot ? editingSystemLive : void 0,
           onLoadLatest: function() {
             if (editingSystemLive) {
@@ -3549,19 +3487,7 @@ function App() {
           onSave: handleSaveSystem,
           onDirtyChange: function(dirty) {
             editorDirtyRef.current = dirty;
-          },
-          notice: editingSystemLive ? /* @__PURE__ */ u$1(
-            SystemAnomalies,
-            {
-              system: editingSystemLive,
-              systems: systemsState.systems,
-              onDismiss: function(id) {
-                void runSafely(function() {
-                  return systemsState.dismiss(id);
-                });
-              }
-            }
-          ) : null
+          }
         },
         snapshot ? "edit-" + snapshot.id + "-" + snapshot.updatedAt : "create-system"
       );
@@ -3694,7 +3620,7 @@ function App() {
         {
           icon: "building-2",
           title: "还没有系统",
-          description: "在目标网站打开 place-fill 并开启智能功能后，会自动记录系统；也可以手动新增，把多个环境归到同一个系统。",
+          description: "在目标网站的 place-fill 设置中点击「登记系统」，或在这里手动新增；多个环境可以归到同一个系统。",
           children: /* @__PURE__ */ u$1("button", { type: "button", class: "dm-primary-btn", onClick: openCreateSystem, children: [
             /* @__PURE__ */ u$1(Icon, { name: "plus" }),
             "新增系统"
@@ -3918,7 +3844,7 @@ function App() {
               inputRef: searchInputRef,
               value: query,
               onChange: setQuery,
-              placeholder: view === "systems" ? "搜索系统名称、关键词、域名…" : void 0,
+              placeholder: view === "systems" ? "搜索系统名称、环境…" : void 0,
               label: view === "systems" ? "搜索系统" : void 0
             }
           ) : null,

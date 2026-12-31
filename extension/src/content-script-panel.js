@@ -10,26 +10,43 @@
       .replace(/'/g, "&#39;");
   }
 
-  // Inner markup of the settings row showing the page's system; the switch is a local-host-only
-  // correction tool and the manage link only makes sense for a recognized system.
+  // `system` route value that opens the data manager's editor for a system still to be named.
+  const NEW_SYSTEM_ROUTE_ID = "new";
+
+  // Which system page the row's link opens: the recognized system, the list when several systems tie,
+  // or the registration form. Pages without a host cannot be registered.
+  function getSystemManagerLink(resolution) {
+    const current = resolution || {};
+    if (current.system && current.system.id) return { label: "管理系统", systemId: current.system.id };
+    if (Array.isArray(current.candidates) && current.candidates.length) return { label: "管理系统", systemId: "" };
+    const fallbackScope = String(current.fallbackScope || current.scope || "");
+    return fallbackScope.indexOf("host:") === 0 ? { label: "登记系统", systemId: NEW_SYSTEM_ROUTE_ID } : null;
+  }
+
+  // Inner markup of the settings row showing the page's system; the switch is the manual correction
+  // for this tab and only makes sense once a system exists.
   function renderSystemScopeMarkup(resolution, options) {
     const current = resolution || {};
     const opts = options || {};
     const system = current.system && current.system.id ? current.system : null;
-    const label = system ? "当前系统：" + system.name : "未识别（" + (current.fallbackScope || current.scope || "") + "）";
+    const candidates = Array.isArray(current.candidates) ? current.candidates : [];
+    const link = getSystemManagerLink(current);
+    let label = "未识别（" + (current.fallbackScope || current.scope || "") + "）";
+    if (system) label = "当前系统：" + system.name;
+    else if (candidates.length) label = "环境相同的系统有多个：" + candidates.map(function (item) { return item.name || item.id; }).join("、") + "，请在下方选择";
     const parts = [
       '<span class="ctdp-settings-row-head">',
       '  <span class="ctdp-settings-row-copy">',
       '    <span class="ctdp-settings-row-title ctdp-system-scope-label" data-role="system-scope-label">' + escapeHtml(label) + "</span>",
       "  </span>",
-      system ? '  <button class="ctdp-system-scope-link" type="button" data-role="open-system-manager">管理系统</button>' : "",
+      link ? '  <button class="ctdp-system-scope-link" type="button" data-role="open-system-manager">' + link.label + "</button>" : "",
       "</span>"
     ];
-    if (opts.isLocalHost) {
-      const marker = current.marker;
-      const selectedId = marker && marker.manual && marker.id ? marker.id : "";
-      const systems = Array.isArray(opts.systems) ? opts.systems.slice() : [];
-      if (selectedId && system && !systems.some(function (item) { return item.id === selectedId; })) systems.push(system);
+    const marker = current.marker;
+    const selectedId = marker && marker.manual && marker.id ? marker.id : "";
+    const systems = Array.isArray(opts.systems) ? opts.systems.slice() : [];
+    if (selectedId && system && !systems.some(function (item) { return item.id === selectedId; })) systems.push(system);
+    if (systems.length) {
       parts.push(
         '<label class="ctdp-system-scope-switch">',
         '  <span class="ctdp-settings-row-note">切换系统</span>',
@@ -108,7 +125,6 @@
     const fieldMetaApi = opts.fieldMetaApi;
     const siteFeatureToggleApi = opts.siteFeatureToggleApi;
     const scopeClient = opts.scopeClient || null;
-    const systemScopeApi = opts.systemScopeApi || rootScope.ChromeTestDataSystemScope || null;
     const smartFillApi = opts.smartFillApi;
     const editableTargetApi = opts.editableTargetApi;
     const elementFormControlApi = opts.elementFormControlApi;
@@ -375,12 +391,6 @@
       ].join("");
     }
 
-    function isLocalHostPage() {
-      if (!systemScopeApi || typeof systemScopeApi.classifyHost !== "function") return false;
-      if (!win || !win.location || typeof win.location.hostname !== "string") return false;
-      return systemScopeApi.classifyHost(win.location.hostname) === "local";
-    }
-
     function getScopeResolution() {
       return scopeClient ? scopeClient.getResolution() : null;
     }
@@ -388,18 +398,18 @@
     function renderSystemScopeRowMarkup() {
       return [
         '<section class="ctdp-settings-row ctdp-settings-row-static ctdp-system-scope" data-role="system-scope">',
-        renderSystemScopeMarkup(getScopeResolution(), { isLocalHost: isLocalHostPage(), systems: state.systemOptions }),
+        renderSystemScopeMarkup(getScopeResolution(), { systems: state.systemOptions }),
         "</section>"
       ].join("");
     }
 
     function syncSystemScopeRow() {
       if (!systemScopeRow) return;
-      systemScopeRow.innerHTML = renderSystemScopeMarkup(getScopeResolution(), { isLocalHost: isLocalHostPage(), systems: state.systemOptions });
+      systemScopeRow.innerHTML = renderSystemScopeMarkup(getScopeResolution(), { systems: state.systemOptions });
     }
 
     async function loadSystemOptions() {
-      if (!scopeClient || !isLocalHostPage()) return [];
+      if (!scopeClient || typeof scopeClient.listSystems !== "function") return [];
       state.systemOptions = await scopeClient.listSystems().catch(function () {
         return [];
       });
@@ -418,17 +428,17 @@
     }
 
     async function openSystemManagerPage() {
-      const resolution = getScopeResolution();
+      const link = getSystemManagerLink(getScopeResolution());
       const response = await sendRuntimeMessage({
         type: "open-data-manager-page",
         scope: getCurrentScopeKey(),
         view: "systems",
-        systemId: resolution && resolution.system && resolution.system.id ? resolution.system.id : ""
+        systemId: link ? link.systemId : ""
       });
       if (response && response.error) setSettingsStatus(response.error, "error");
     }
 
-    // The page's scope changed (title-based recognition, manual switch, toggle-created system):
+    // The page's scope changed (URL change, manual switch, system registered, edited or deleted):
     // everything keyed by scope is read again.
     async function reloadScope() {
       if (!root) return;
@@ -1357,8 +1367,8 @@
       syncSiteFeatureEnabled(await siteFeatureToggleApi.readSiteFeatureEnabled({ scope: getCurrentScopeKey() }));
     }
 
-    // The background writes the toggle and re-resolves (enabling may create or join a system), so
-    // the state is read back under whatever scope the page ends up in.
+    // The background writes the toggle and re-resolves, so the state is read back under whatever
+    // scope the page is in by then.
     async function toggleSiteFeatureEnabled(enabled) {
       if (scopeClient) await scopeClient.setSiteFeatureEnabled(enabled);
       await loadSiteFeatureEnabled();

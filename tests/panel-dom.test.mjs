@@ -293,14 +293,13 @@ test("recognized systems get a manage link that opens the system editor", async 
     async (h) => {
       await h.click("open-settings");
       assert.equal(h.role("system-scope-label").textContent, "当前系统：客户管理");
-      assert.equal(h.role("system-scope-select"), null, "non-local hosts cannot switch systems");
       await h.click("open-system-manager");
       assert.deepEqual(h.sent("open-data-manager-page"), [{ type: "open-data-manager-page", scope: "system:a", view: "systems", systemId: "a" }]);
     }
   );
 });
 
-test("local hosts can switch systems and see a rejected switch", async () => {
+test("systems can be switched from the panel and a rejected switch is reported", async () => {
   const picks = [];
   await withPanel(
     {
@@ -324,6 +323,10 @@ test("local hosts can switch systems and see a rejected switch", async () => {
       await h.change(select, "a");
       assert.deepEqual(picks, ["a"]);
       assert.match(h.role("settings-status").textContent, /切换系统失败/);
+      await h.click("open-system-manager");
+      assert.deepEqual(h.sent("open-data-manager-page"), [
+        { type: "open-data-manager-page", scope: "host:localhost:5173", view: "systems", systemId: "new" }
+      ]);
     }
   );
 });

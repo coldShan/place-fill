@@ -603,31 +603,44 @@ test("clear user data requires confirmation, clears only annotations and handles
   assert.equal(refreshes, 1);
 });
 
-test("settings show the recognized system with a manage link and no switch on non-local hosts", () => {
+test("settings show the recognized system with a manage link", () => {
   const markup = renderSystemScopeMarkup(
-    { fallbackScope: "host:crm.example.com", marker: { id: "a", manual: false, name: "客户管理" }, scope: "system:a", system: { id: "a", name: "客户管理" } },
-    { isLocalHost: false, systems: [{ id: "a", name: "客户管理" }] }
+    { candidates: [], fallbackScope: "host:crm.example.com", marker: { id: "a", manual: false, name: "客户管理" }, scope: "system:a", system: { id: "a", name: "客户管理" } },
+    { systems: [] }
   );
 
   assert.match(markup, /data-role="system-scope-label">当前系统：客户管理</);
   assert.match(markup, /data-role="open-system-manager">管理系统</);
-  assert.doesNotMatch(markup, /system-scope-select|切换系统/);
+  assert.doesNotMatch(markup, /system-scope-select|切换系统/, "no switch without any system to pick");
 });
 
-test("settings show the fallback scope for unrecognized pages without a manage link", () => {
+test("unrecognized pages offer to register a system, except pages without a host", () => {
   const markup = renderSystemScopeMarkup(
-    { fallbackScope: "host:example.com", marker: null, scope: "host:example.com", system: null },
-    { isLocalHost: false }
+    { candidates: [], fallbackScope: "host:example.com:8080", marker: null, scope: "host:example.com:8080", system: null },
+    { systems: [] }
   );
+  assert.match(markup, /未识别（host:example\.com:8080）/);
+  assert.match(markup, /data-role="open-system-manager">登记系统</);
 
-  assert.match(markup, /未识别（host:example\.com）/);
-  assert.doesNotMatch(markup, /open-system-manager|管理系统/);
+  const file = renderSystemScopeMarkup({ candidates: [], fallbackScope: "file:local", marker: null, scope: "file:local", system: null }, { systems: [] });
+  assert.doesNotMatch(file, /open-system-manager/);
 });
 
-test("local hosts get a system switch with automatic recognition and the manual pick selected", () => {
+test("pages covered equally by several systems name them and ask for a pick", () => {
+  const candidates = [{ id: "a", name: "客户管理" }, { id: "b", name: "<订单>" }];
+  const markup = renderSystemScopeMarkup(
+    { candidates, fallbackScope: "host:localhost:5173", marker: null, scope: "host:localhost:5173", system: null },
+    { systems: candidates }
+  );
+  assert.match(markup, /环境相同的系统有多个：客户管理、&lt;订单&gt;，请在下方选择/);
+  assert.match(markup, /data-role="open-system-manager">管理系统</);
+  assert.match(markup, /data-role="system-scope-select"/);
+});
+
+test("the system switch offers automatic recognition and keeps the manual pick selected", () => {
   const automatic = renderSystemScopeMarkup(
-    { fallbackScope: "host:localhost:5173", marker: { id: "a", manual: false, name: "客户管理" }, scope: "system:a", system: { id: "a", name: "客户管理" } },
-    { isLocalHost: true, systems: [{ id: "a", name: "客户管理" }, { id: "b", name: "<订单>" }] }
+    { fallbackScope: "host:crm.example.com", marker: { id: "a", manual: false, name: "客户管理" }, scope: "system:a", system: { id: "a", name: "客户管理" } },
+    { systems: [{ id: "a", name: "客户管理" }, { id: "b", name: "<订单>" }] }
   );
   assert.match(automatic, /<span class="ctdp-settings-row-note">切换系统<\/span>/);
   assert.match(automatic, /<select class="ctdp-settings-select" data-role="system-scope-select" aria-label="切换系统">/);
@@ -637,24 +650,16 @@ test("local hosts get a system switch with automatic recognition and the manual 
 
   const manual = renderSystemScopeMarkup(
     { fallbackScope: "host:localhost:5173", marker: { id: "c", manual: true, name: "报表" }, scope: "system:c", system: { id: "c", name: "报表" } },
-    { isLocalHost: true, systems: [] }
+    { systems: [] }
   );
   assert.match(manual, /<option value="">自动识别<\/option>/);
   assert.match(manual, /<option value="c" selected>报表<\/option>/);
-
-  const unrecognized = renderSystemScopeMarkup(
-    { fallbackScope: "host:localhost:5173", marker: null, scope: "host:localhost:5173", system: null },
-    { isLocalHost: true, systems: [] }
-  );
-  assert.match(unrecognized, /未识别（host:localhost:5173）/);
-  assert.match(unrecognized, /data-role="system-scope-select"/);
 });
 
 test("the current-site settings render the system row below the toggle and route actions through the scope client", () => {
   assert.match(panelScript, /renderSettingsSectionMarkup\(\s*"site"[\s\S]*?renderSiteFeatureToggleMarkup\(\) \+ renderSystemScopeRowMarkup\(\)/);
   assert.match(panelScript, /class="ctdp-settings-row ctdp-settings-row-static ctdp-system-scope" data-role="system-scope"/);
-  assert.match(panelScript, /systemScopeApi\.classifyHost\(win\.location\.hostname\) === "local"/);
-  assert.match(panelScript, /type: "open-data-manager-page",\s*scope: getCurrentScopeKey\(\),\s*view: "systems",\s*systemId: resolution && resolution\.system && resolution\.system\.id \? resolution\.system\.id : ""/);
+  assert.match(panelScript, /type: "open-data-manager-page",\s*scope: getCurrentScopeKey\(\),\s*view: "systems",\s*systemId: link \? link\.systemId : ""/);
   assert.match(panelScript, /closest\('\[data-role="system-scope-select"\]'\)[\s\S]*?selectSystem\(systemScopeTrigger\.value\)/);
   // A rejected switch (null from the scope client) re-renders the row and surfaces 「切换系统失败」.
   assert.match(panelScript, /const selected = await scopeClient\.selectSystem\(systemId \|\| null\);\s*syncSystemScopeRow\(\);\s*if \(!selected\) throw new Error\("切换系统失败"\);/);

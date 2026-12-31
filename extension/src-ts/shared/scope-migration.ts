@@ -5,17 +5,21 @@ import {
   normalizeScopeKey
 } from "./data-records";
 import {
+  AI_MAPPINGS_STORAGE_KEY,
+  OVERRIDES_STORAGE_KEY,
   SITE_FEATURE_STORAGE_KEY,
+  SYSTEM_PROFILES_STORAGE_KEY,
   asRecord,
+  legacyKeyForFallbackScope,
+  moveScopeData,
   readStorageValue,
+  readSystems,
   recordHasOwn,
   writeStorageValue,
+  writeSystems,
   type RegistryEnv
 } from "./system-registry";
-import { classifyHost, getFallbackScope, isLegacyScopeKey, parseScopeKey } from "./system-scope";
-
-const OVERRIDES_STORAGE_KEY = "ctdp.smartFillOverrides.v1";
-const AI_MAPPINGS_STORAGE_KEY = "ctdp.aiFieldMappings.v1";
+import { classifyHost, getFallbackScope, isLegacyScopeKey, parseHostScope, parseScopeKey } from "./system-scope";
 
 interface MigrationCandidate {
   value: unknown;
@@ -24,11 +28,10 @@ interface MigrationCandidate {
   originalKey: string;
 }
 
-/** Maps a legacy hostname key (favorites, history, feature switches) to its fallback scope. */
+/** Maps a legacy hostname key (favorites, history, feature switches) to its port-less legacy scope. */
 function hostnameToScope(rawHostname: string): string {
-  const hostname = rawHostname.trim().toLowerCase();
-  if (classifyHost(hostname) === "local") return "legacy:" + hostname;
-  return getFallbackScope({ protocol: "", hostname, port: "" });
+  const fallbackScope = getFallbackScope({ protocol: "", hostname: rawHostname, port: "" });
+  return legacyKeyForFallbackScope(fallbackScope) || fallbackScope;
 }
 
 /** Maps a legacy annotation key (`origin[/path]::frame::fingerprint`) to its fallback-scope key. */
@@ -146,11 +149,83 @@ async function migrateRecords(env?: RegistryEnv): Promise<boolean> {
   return changed;
 }
 
+/** Profiles written while systems were still recognized by page title. */
+function hasTitleFields(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.some(function (item) {
+      const record = asRecord(item);
+      return (
+        recordHasOwn(record, "titles") ||
+        recordHasOwn(record, "anomalies") ||
+        (Array.isArray(record.environments) &&
+          record.environments.some(function (environment) {
+            return recordHasOwn(asRecord(environment), "autoAdded");
+          }))
+      );
+    })
+  );
+}
+
+/** Remote `host:<hostname>` scopes that hold any data, as written before their keys carried a port. */
+async function collectPortlessHostScopes(env?: RegistryEnv): Promise<string[]> {
+  const scopes = new Set<string>();
+  for (const storageKey of [FAVORITE_PROFILES_STORAGE_KEY, GENERATED_PROFILES_STORAGE_KEY, SITE_FEATURE_STORAGE_KEY]) {
+    Object.keys(asRecord(await readStorageValue(env, storageKey))).forEach(function (key) {
+      scopes.add(key);
+    });
+  }
+  for (const storageKey of [OVERRIDES_STORAGE_KEY, AI_MAPPINGS_STORAGE_KEY]) {
+    Object.keys(asRecord(await readStorageValue(env, storageKey))).forEach(function (key) {
+      scopes.add(key.split("::")[0] as string);
+    });
+  }
+  return Array.from(scopes).filter(function (scope) {
+    const host = parseHostScope(scope);
+    return !!host && !host.port && classifyHost(host.hostname) !== "local";
+  });
+}
+
 /**
- * Cheap check whether a (changed) storage value still holds keys the migration would rewrite, so
+ * Drops the title-recognition fields from stored systems. The same versions shared one remote scope
+ * between all ports, so that data becomes the host's legacy data and each port inherits its own copy.
+ * The registry is written last: an interrupted run is repeated from the start.
+ */
+async function migrateTitleSystems(env?: RegistryEnv): Promise<boolean> {
+  if (!hasTitleFields(await readStorageValue(env, SYSTEM_PROFILES_STORAGE_KEY))) return false;
+  for (const scope of await collectPortlessHostScopes(env)) {
+    await moveScopeData(scope, legacyKeyForFallbackScope(scope), env);
+  }
+  await writeSystems(await readSystems(env), env);
+  return true;
+}
+
+/** Remote legacy data is inherited per port only while the host has a legacy switch entry. */
+async function ensureLegacyToggles(env?: RegistryEnv): Promise<void> {
+  const stored = asRecord(await readStorageValue(env, SITE_FEATURE_STORAGE_KEY));
+  const next = { ...stored };
+  function add(scope: string): void {
+    const parsed = parseScopeKey(scope);
+    if (!parsed || parsed.kind !== "legacy" || classifyHost(parsed.value) === "local") return;
+    if (!recordHasOwn(next, scope)) next[scope] = false;
+  }
+  for (const storageKey of [FAVORITE_PROFILES_STORAGE_KEY, GENERATED_PROFILES_STORAGE_KEY]) {
+    Object.keys(asRecord(await readStorageValue(env, storageKey))).forEach(add);
+  }
+  for (const storageKey of [OVERRIDES_STORAGE_KEY, AI_MAPPINGS_STORAGE_KEY]) {
+    Object.keys(asRecord(await readStorageValue(env, storageKey))).forEach(function (key) {
+      add(key.split("::")[0] as string);
+    });
+  }
+  if (Object.keys(next).length !== Object.keys(stored).length) await writeStorageValue(env, SITE_FEATURE_STORAGE_KEY, next);
+}
+
+/**
+ * Cheap check whether a (changed) storage value still holds data the migration would rewrite, so
  * storage.onChanged only queues the migration for legacy-shaped writes.
  */
 export function hasLegacyScopeData(storageKey: string, value: unknown): boolean {
+  if (storageKey === SYSTEM_PROFILES_STORAGE_KEY) return hasTitleFields(value);
   const keys = Object.keys(asRecord(value));
   if (storageKey === FAVORITE_PROFILES_STORAGE_KEY || storageKey === GENERATED_PROFILES_STORAGE_KEY) {
     return keys.some(function (key) {
@@ -168,8 +243,9 @@ export function hasLegacyScopeData(storageKey: string, value: unknown): boolean 
 }
 
 /**
- * One-shot, idempotent migration of URL-keyed data to scope keys. Only legacy keys are touched and
- * they are merged into any existing new-format key; when nothing is legacy no write happens.
+ * One-shot, idempotent migration of URL-keyed data to scope keys and of title-recognized systems to
+ * environment-only ones. Only legacy data is touched and merged into any existing new-format key;
+ * when nothing is legacy no write happens.
  */
 export async function migrateLegacyScopes(env?: RegistryEnv): Promise<{ changed: boolean }> {
   const recordsChanged = await migrateRecords(env);
@@ -182,5 +258,8 @@ export async function migrateLegacyScopes(env?: RegistryEnv): Promise<{ changed:
     },
     env
   );
-  return { changed: recordsChanged || togglesChanged || overridesChanged || mappingsChanged };
+  const systemsChanged = await migrateTitleSystems(env);
+  const changed = recordsChanged || togglesChanged || overridesChanged || mappingsChanged || systemsChanged;
+  if (changed) await ensureLegacyToggles(env);
+  return { changed };
 }

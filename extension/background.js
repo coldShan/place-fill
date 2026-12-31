@@ -57,12 +57,13 @@ const BACKUP_REMINDER_MESSAGE = "该备份数据啦！";
 const BACKUP_REMINDER_PENDING_KEY = "ctdp.backupReminderPendingAt.v1";
 const WEEK_IN_MINUTES = 7 * 24 * 60;
 const TAB_SCOPES_STORAGE_KEY = "ctdp.tabScopes";
-// Storage keys whose legacy (URL-keyed) shape the scope migration rewrites.
+// Storage keys whose legacy shape (URL-keyed data, title-recognized systems) the migration rewrites.
 const LEGACY_MIGRATION_TRIGGER_KEYS = [
   "ctdp.favoriteProfiles.v1",
   "ctdp.generatedProfiles.v1",
   "ctdp.smartFillOverrides.v1",
   "ctdp.siteFeatureEnabled.v1",
+  "ctdp.systemProfiles.v1",
   "ctdp.aiFieldMappings.v1"
 ];
 let siteFeatureEnabledMap = {};
@@ -217,7 +218,7 @@ function isTopFrameSender(sender) {
   return getSenderTabId(sender) > 0 && sender.frameId === 0;
 }
 
-// Registry edits (save/delete systems, dismiss anomalies) come from the data manager page only,
+// Registry edits (save/delete systems) come from the data manager page only,
 // never from content scripts.
 function isExtensionPageSender(sender) {
   if (!sender || typeof sender.url !== "string") return false;
@@ -236,10 +237,23 @@ function runRegistryCommand(sendResponse, task) {
 // (or never arrived), ask the top frame to resolve again once the page is complete.
 function requestPageScopeIfMissing(tabId, topUrl) {
   return loadTabScopes().then(function () {
-    if (getFreshTabScope(tabId, topUrl)) return;
-    if (!chrome.tabs || typeof chrome.tabs.sendMessage !== "function") return;
-    chrome.tabs.sendMessage(tabId, { type: "request-page-scope" }, { frameId: 0 }, function () {
-      void chrome.runtime.lastError;
+    if (!getFreshTabScope(tabId, topUrl)) requestPageScope(tabId);
+  });
+}
+
+function requestPageScope(tabId) {
+  if (!chrome.tabs || typeof chrome.tabs.sendMessage !== "function") return;
+  chrome.tabs.sendMessage(tabId, { type: "request-page-scope" }, { frameId: 0 }, function () {
+    void chrome.runtime.lastError;
+  });
+}
+
+// A saved or deleted system changes what open pages belong to (and moves their data), so every tab with
+// a recorded scope resolves again instead of keeping the old scope until it is reloaded.
+function requestAllPageScopes() {
+  return loadTabScopes().then(function () {
+    Object.keys(tabScopes).forEach(function (tabId) {
+      requestPageScope(Number(tabId));
     });
   });
 }
@@ -276,15 +290,15 @@ function selectSystemForTab(tabId, systemId, info, record) {
       fallbackScope: systemScopeApi.getFallbackScope(info),
       marker: { id: system.id, manual: true, name: system.name },
       scope: systemScopeApi.buildSystemScope(system.id),
-      system: { id: system.id, name: system.name }
+      system: { id: system.id, name: system.name },
+      candidates: []
     }, record);
   });
 }
 
 function setSiteFeatureEnabledForScope(tabId, scope, enabled, input, record) {
   return systemScopeApi.writeScopeEnabled(scope, enabled === true).then(function () {
-    // Enabling a fallback scope turns the page into a system (new or auto-joined); resolving
-    // again after a disable lands on the same scope because the system keeps participating.
+    // The switch never changes which system a page belongs to; resolving again returns the current scope.
     return resolveAndRecordPageScope(tabId, input, record);
   });
 }
@@ -852,7 +866,7 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
     });
     return true;
   }
-  if (message.type === "save-system" || message.type === "delete-system" || message.type === "dismiss-anomalies") {
+  if (message.type === "save-system" || message.type === "delete-system") {
     if (!systemScopeApi || !isExtensionPageSender(sender)) {
       sendResponse(null);
       return;
@@ -864,25 +878,21 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
         return;
       }
       return runRegistryCommand(sendResponse, function () {
-        return systemScopeApi.saveSystem(system);
-      });
-    }
-    if (message.type === "delete-system") {
-      const id = typeof message.id === "string" ? message.id.trim() : "";
-      const targetScope = typeof message.targetScope === "string" ? message.targetScope.trim() : "";
-      if (!id || !targetScope) {
-        sendResponse({ message: "删除参数无效", ok: false });
-        return;
-      }
-      return runRegistryCommand(sendResponse, function () {
-        return systemScopeApi.deleteSystem(id, targetScope).then(function () {
-          return { ok: true };
+        return systemScopeApi.saveSystem(system).then(function (result) {
+          if (result.ok) requestAllPageScopes();
+          return result;
         });
       });
     }
-    const systemId = typeof message.systemId === "string" ? message.systemId.trim() : "";
+    const id = typeof message.id === "string" ? message.id.trim() : "";
+    const targetScope = typeof message.targetScope === "string" ? message.targetScope.trim() : "";
+    if (!id || !targetScope) {
+      sendResponse({ message: "删除参数无效", ok: false });
+      return;
+    }
     return runRegistryCommand(sendResponse, function () {
-      return systemScopeApi.dismissAnomalies(systemId).then(function () {
+      return systemScopeApi.deleteSystem(id, targetScope).then(function () {
+        requestAllPageScopes();
         return { ok: true };
       });
     });

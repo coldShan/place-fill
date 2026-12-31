@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
   buildDataManagerPageUrl,
+  NEW_SYSTEM_ROUTE_ID,
   parseDataManagerPageLocation,
   type DataManagerView
 } from "../../shared/data-manager-routing";
@@ -48,7 +49,6 @@ import { Icon } from "./components/icon";
 import { IconButton } from "./components/icon-button";
 import { DrawerShell, ProfileDetails } from "./components/record-drawer";
 import { SearchBox } from "./components/search-box";
-import { SystemAnomalies } from "./components/system-anomalies";
 import { SystemEditor } from "./components/system-editor";
 import { SystemsTable } from "./components/systems-table";
 import { Toolbar, VIEW_LABELS } from "./components/toolbar";
@@ -70,7 +70,7 @@ type DrawerState =
   | { mode: "view"; view: DataManagerView; id: string }
   | { mode: "edit"; id: string; snapshot: FavoriteEntry }
   | { mode: "create" }
-  | { mode: "system-edit"; snapshot: SystemProfile | null };
+  | { mode: "system-edit"; snapshot: SystemProfile | null; hostScope?: string };
 
 export function App() {
   const route = useMemo(function () {
@@ -145,6 +145,10 @@ export function App() {
   useEffect(function () {
     if (routeSystemHandledRef.current || !route.systemId || route.view !== "systems" || !systemsState.loaded) return;
     routeSystemHandledRef.current = true;
+    if (route.systemId === NEW_SYSTEM_ROUTE_ID) {
+      setDrawer({ mode: "system-edit", snapshot: null, hostScope: scope });
+      return;
+    }
     const target = systemsState.systems.find(function (system) { return system.id === route.systemId; });
     if (target) {
       setDrawer({ mode: "system-edit", snapshot: target });
@@ -428,6 +432,7 @@ export function App() {
         <SystemEditor
           key={snapshot ? "edit-" + snapshot.id + "-" + snapshot.updatedAt : "create-system"}
           entry={snapshot}
+          hostScope={drawer.hostScope}
           liveEntry={snapshot ? editingSystemLive : undefined}
           onLoadLatest={function () {
             if (editingSystemLive) {
@@ -440,13 +445,6 @@ export function App() {
           }}
           onSave={handleSaveSystem}
           onDirtyChange={function (dirty) { editorDirtyRef.current = dirty; }}
-          notice={editingSystemLive ? (
-            <SystemAnomalies
-              system={editingSystemLive}
-              systems={systemsState.systems}
-              onDismiss={function (id) { void runSafely(function () { return systemsState.dismiss(id); }); }}
-            />
-          ) : null}
         />
       );
     }
@@ -552,7 +550,7 @@ export function App() {
         <EmptyState
           icon="building-2"
           title="还没有系统"
-          description="在目标网站打开 place-fill 并开启智能功能后，会自动记录系统；也可以手动新增，把多个环境归到同一个系统。"
+          description="在目标网站的 place-fill 设置中点击「登记系统」，或在这里手动新增；多个环境可以归到同一个系统。"
         >
           <button type="button" class="dm-primary-btn" onClick={openCreateSystem}>
             <Icon name="plus" />
@@ -735,7 +733,7 @@ export function App() {
             inputRef={searchInputRef}
             value={query}
             onChange={setQuery}
-            placeholder={view === "systems" ? "搜索系统名称、关键词、域名…" : undefined}
+            placeholder={view === "systems" ? "搜索系统名称、环境…" : undefined}
             label={view === "systems" ? "搜索系统" : undefined}
           />
         ) : null}

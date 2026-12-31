@@ -147,8 +147,7 @@ test("systems tab lists, edits and deletes systems through background registry m
   assert.match(hook, /createSystemCommands\(sendRuntimeMessage\)/);
   assert.match(hook, /systemCommands\.save\(system\)/);
   assert.match(hook, /systemCommands\.remove\(id, targetScope\)/);
-  assert.match(hook, /systemCommands\.dismiss\(id\)/);
-  assert.doesNotMatch(hook, /\b(saveSystem|deleteSystem|dismissAnomalies)\b/);
+  assert.doesNotMatch(hook, /\b(saveSystem|deleteSystem)\b/);
   assert.match(app, /buildDataManagerPageUrl\(window\.location\.href, scope, view, systemRouteParam\)/);
   assert.match(hook, /chrome\.storage\.onChanged\.addListener/);
   assert.match(hook, /chrome\.storage\.onChanged\.removeListener/);
@@ -158,11 +157,10 @@ test("systems tab lists, edits and deletes systems through background registry m
   assert.match(readPageFile("components/systems-table.tsx"), /复制系统 ID/);
   assert.match(readPageFile("components/system-editor.tsx"), /添加环境/);
   assert.match(readPageFile("components/system-editor.tsx"), /添加参数/);
-  assert.match(readPageFile("components/system-editor.tsx"), /自动/);
-  assert.match(readPageFile("components/system-anomalies.tsx"), /忽略/);
-  // A system row opens the editor directly; anomalies are shown inside the editor.
+  assert.doesNotMatch(readPageFile("components/system-editor.tsx"), /标题/);
+  // A system row opens the editor directly; 「登记系统」 opens it prefilled with the page's host.
   assert.match(app, /onSelect=\{function \(id\) \{[\s\S]*?startEditSystem\(system\)/);
-  assert.match(app, /notice=\{editingSystemLive \? \(\s*<SystemAnomalies/);
+  assert.match(app, /route\.systemId === NEW_SYSTEM_ROUTE_ID[\s\S]*?hostScope: scope/);
   assert.doesNotMatch(app, /view: "systems", id/);
   assert.doesNotMatch(readPageFile("components/systems-table.tsx"), /icon="pencil"/);
   assert.match(readPageFile("components/delete-system-dialog.tsx"), /type="radio"/);

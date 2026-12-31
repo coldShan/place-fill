@@ -343,7 +343,7 @@ var ChromeTestDataDataRecordsBundle = (function() {
     }
     return results;
   }
-  async function moveScopeRecords(fromScope, toScope, env) {
+  async function moveScopeRecords(fromScope, toScope, env, keepSource = false) {
     const from = normalizeScopeKey(fromScope);
     const to = normalizeScopeKey(toScope);
     if (!from || !to || from === to) return;
@@ -362,7 +362,7 @@ var ChromeTestDataDataRecordsBundle = (function() {
         usedIds.add(entry.id);
       });
       favoritesMap[to] = merged;
-      delete favoritesMap[from];
+      if (!keepSource) delete favoritesMap[from];
       await writeFavoriteProfilesMap(favoritesMap, env);
     }
     const generatedMap = await readGeneratedProfilesMap(env);
@@ -376,7 +376,7 @@ var ChromeTestDataDataRecordsBundle = (function() {
       generatedMap[to] = merged.sort(function(left, right) {
         return Number(right.createdAt) - Number(left.createdAt);
       }).slice(0, MAX_GENERATED_RECORDS);
-      delete generatedMap[from];
+      if (!keepSource) delete generatedMap[from];
       await writeGeneratedProfilesMap(generatedMap, env);
     }
   }

@@ -100,11 +100,13 @@ test("an own entry on the fallback scope overrides the legacy record", async () 
   assert.equal(await readSiteFeatureEnabled({ scope: "host:localhost:3000", storageArea }), true);
 });
 
-test("legacy fallback does not apply to external hosts, system scopes or file scope", async () => {
+test("the legacy record covers every port of a remote host, but not system or file scopes", async () => {
   const storageArea = createStorageArea({
-    [KEY]: { "legacy:example.com": true, "legacy:localhost": true, "legacy:local": true }
+    [KEY]: { "legacy:example.com": true, "legacy:v6-2001-db8--1": true, "legacy:localhost": true, "legacy:local": true }
   });
-  assert.equal(await readSiteFeatureEnabled({ scope: "host:example.com", storageArea }), false);
+  assert.equal(await readSiteFeatureEnabled({ scope: "host:example.com", storageArea }), true);
+  assert.equal(await readSiteFeatureEnabled({ scope: "host:example.com:8443", storageArea }), true);
+  assert.equal(await readSiteFeatureEnabled({ scope: "host:v6-2001-db8--1:3000", storageArea }), true);
   assert.equal(await readSiteFeatureEnabled({ scope: "host:192.168.1.5:8080", storageArea }), false);
   assert.equal(await readSiteFeatureEnabled({ scope: "system:abc", storageArea }), false);
   assert.equal(await readSiteFeatureEnabled({ scope: "file:local", storageArea }), false);
